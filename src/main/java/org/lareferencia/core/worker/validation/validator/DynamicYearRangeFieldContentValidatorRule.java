@@ -100,38 +100,18 @@ public class DynamicYearRangeFieldContentValidatorRule extends AbstractValidator
 	@Override
 	public ContentValidatorResult validate(String content) {
 
-		ContentValidatorResult result = new ContentValidatorResult();
-
-		if (content == null || content.length() == 0) {
-
-			result.setReceivedValue("NULL or Empty");
-			result.setValid(false);
-
-		} else {
-
-			Matcher matcher = pattern.matcher(content);
-			Boolean containsYear = matcher.find();
-
-			// if regex found a match and is numeric
-			if (containsYear && StringUtils.isNumeric(matcher.group())) {
-
-				Integer year = Integer.parseInt(matcher.group());
-
-				// find a dynamic valid range using lower and upper limits
-                int startYear = referenceYear - lowerLimit;
-                int endYear = referenceYear + upperLimit;
-
-				result.setReceivedValue(year.toString());
-				result.setValid(year >= startYear && year <= endYear);
-
-			} else { // if not result is false
-				result.setReceivedValue("Regex not parsing a valid year value");
-				result.setValid(false);
-			}
-
+		if (content == null || content.isEmpty()) {
+			return ContentValidatorResult.diagnostic(false, ValidationDiagnostic.EMPTY_VALUE);
+		}
+		Matcher matcher = pattern.matcher(content);
+		if (!matcher.find() || !StringUtils.isNumeric(matcher.group())) {
+			return ContentValidatorResult.diagnostic(false, ValidationDiagnostic.INVALID_YEAR);
 		}
 
-		return result;
+		int year = Integer.parseInt(matcher.group());
+		int startYear = referenceYear - lowerLimit;
+		int endYear = referenceYear + upperLimit;
+		return new ContentValidatorResult(year >= startYear && year <= endYear, Integer.toString(year));
 	}
 
 }

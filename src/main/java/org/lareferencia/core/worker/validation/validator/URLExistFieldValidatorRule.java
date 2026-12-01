@@ -94,37 +94,22 @@ public class URLExistFieldValidatorRule extends AbstractValidatorFieldContentRul
 
 	@Override
 	public ContentValidatorResult validate(String content) {
-
-		ContentValidatorResult result = new ContentValidatorResult();
-
-		if (content == null) {
-			result.setReceivedValue("NULL");
-			result.setValid(false);
-		} else {
-
-			boolean exists = false;
-
-			try {
-
-				exists = exists(content);
-				result.setReceivedValue(exists ? "OK" : "ERROR");
-
-			} catch (MalformedURLException e) {
-				result.setReceivedValue("MalformedURL");
-			} catch (UnknownHostException e) {
-				result.setReceivedValue("UnknownHost");
-			} catch (IOException e) {
-				result.setReceivedValue("ConnectionError");
-			} catch (Exception e) {
-				result.setReceivedValue("UnknownError");
-			}
-
-			result.setValid(exists);
-
-		}
-
-		return result;
-
+        if (content == null) {
+            return ContentValidatorResult.diagnostic(false, ValidationDiagnostic.NULL_VALUE);
+        }
+        try {
+            boolean available = exists(content);
+            return ContentValidatorResult.diagnostic(available,
+                    available ? ValidationDiagnostic.URL_AVAILABLE : ValidationDiagnostic.URL_UNAVAILABLE);
+        } catch (MalformedURLException e) {
+            return ContentValidatorResult.diagnostic(false, ValidationDiagnostic.MALFORMED_URL);
+        } catch (UnknownHostException e) {
+            return ContentValidatorResult.diagnostic(false, ValidationDiagnostic.UNKNOWN_HOST);
+        } catch (IOException e) {
+            return ContentValidatorResult.diagnostic(false, ValidationDiagnostic.CONNECTION_ERROR);
+        } catch (Exception e) {
+            return ContentValidatorResult.diagnostic(false, ValidationDiagnostic.URL_CHECK_FAILED);
+        }
 	}
 
 	@Override

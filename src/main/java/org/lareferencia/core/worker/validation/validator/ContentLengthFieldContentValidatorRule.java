@@ -64,19 +64,15 @@ public class ContentLengthFieldContentValidatorRule extends AbstractValidatorFie
 	@Override
 	public ContentValidatorResult validate(String content) {
 
-		ContentValidatorResult result = new ContentValidatorResult();
-
 		if (content == null) {
-			result.setReceivedValue("NULL");
-			result.setValid(false);
-		} else {
-
-			result.setReceivedValue(
-					content.length() > MAX_EXPECTED_LENGTH ? content.substring(0, MAX_EXPECTED_LENGTH) + "..."
-							: content + " | " + new Integer(content.length()).toString());
-			result.setValid(content.length() >= minLength && content.length() <= maxLength);
+			return ContentValidatorResult.diagnostic(false, ValidationDiagnostic.NULL_VALUE);
 		}
 
+		ContentValidatorResult result = new ContentValidatorResult();
+		result.setReceivedValue(
+				content.length() > MAX_EXPECTED_LENGTH ? content.substring(0, MAX_EXPECTED_LENGTH) + "..."
+						: content + " | " + new Integer(content.length()).toString());
+		result.setValid(content.length() >= minLength && content.length() <= maxLength);
 		return result;
 	}
 

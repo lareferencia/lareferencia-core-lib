@@ -103,10 +103,7 @@ public class NodeOccursConditionalValidatorRule extends AbstractValidatorRule {
 
         // SI NO HAY OCCRS LO INDICA COMO UN VALOR DE RESULTADO
         if (nodes.isEmpty()) {
-            ContentValidatorResult occurrenceResult = new ContentValidatorResult();
-            occurrenceResult.setReceivedValue("no_occurrences_found");
-            occurrenceResult.setValid(false);
-            results.add(occurrenceResult);
+            results.add(ContentValidatorResult.diagnostic(false, ValidationDiagnostic.NO_OCCURRENCES));
         }
 
         result.setRule(this);

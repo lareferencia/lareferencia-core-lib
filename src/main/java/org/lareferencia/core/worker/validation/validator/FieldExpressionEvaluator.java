@@ -122,7 +122,7 @@ public class FieldExpressionEvaluator extends AbstractEvaluator<Boolean> {
 		List<String> occurrences = metadata.getFieldOcurrences(matcher.group(1));
 		if (occurrences.isEmpty()) {
 			// An absent field contributes a diagnostic and never attempts to compile its regex.
-			evaluationResults.add(new ContentValidatorResult(false, "no_occurrences_found"));
+			evaluationResults.add(ContentValidatorResult.diagnostic(false, ValidationDiagnostic.NO_OCCURRENCES));
 			return quantifier.matchesExpressionOperand(0, 0);
 		}
 

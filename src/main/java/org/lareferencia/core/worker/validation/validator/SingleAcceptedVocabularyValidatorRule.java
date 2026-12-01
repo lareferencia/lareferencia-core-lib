@@ -117,7 +117,7 @@ public class SingleAcceptedVocabularyValidatorRule extends AbstractValidatorRule
         List<String> occurrences = metadata.getFieldOcurrences(fieldname);
         int matches = 0;
         boolean accepted = false;
-        StringJoiner report = new StringJoiner(" · ").setEmptyValue("no_reportable_values_found");
+        StringJoiner report = new StringJoiner(" · ");
         for (String value : occurrences) {
             Boolean termAccepted = acceptedByValue.get(value);
             if (termAccepted != null) {
@@ -130,9 +130,11 @@ public class SingleAcceptedVocabularyValidatorRule extends AbstractValidatorRule
         boolean valid = matches == 1 && accepted;
         List<ContentValidatorResult> details = new ArrayList<>();
         if (matches > 0) {
-            details.add(new ContentValidatorResult(valid, report.toString()));
+            details.add(report.length() == 0
+                    ? ContentValidatorResult.diagnostic(valid, ValidationDiagnostic.NO_REPORTABLE_VALUES)
+                    : new ContentValidatorResult(valid, report.toString()));
         } else if (occurrences.isEmpty()) {
-            details.add(new ContentValidatorResult(false, "no_occurrences_found"));
+            details.add(ContentValidatorResult.diagnostic(false, ValidationDiagnostic.NO_OCCURRENCES));
         } else {
             // Only report unrecognized values when there are no vocabulary matches.
             boolean hasUnrecognizedValues = false;
@@ -142,8 +144,8 @@ public class SingleAcceptedVocabularyValidatorRule extends AbstractValidatorRule
                 if (reportable(value)) details.add(new ContentValidatorResult(false, value));
             }
             if (details.isEmpty()) {
-                details.add(new ContentValidatorResult(false, hasUnrecognizedValues
-                        ? "no_reportable_values_found" : "no_vocabulary_occurrences_found"));
+                details.add(ContentValidatorResult.diagnostic(false, hasUnrecognizedValues
+                        ? ValidationDiagnostic.NO_REPORTABLE_VALUES : ValidationDiagnostic.NO_VOCABULARY_OCCURRENCES));
             }
         }
         ValidatorRuleResult result = new ValidatorRuleResult();

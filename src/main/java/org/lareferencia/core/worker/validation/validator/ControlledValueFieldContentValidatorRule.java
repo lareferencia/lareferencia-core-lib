@@ -77,18 +77,15 @@ public class ControlledValueFieldContentValidatorRule extends AbstractValidatorF
 	@Override
 	public ContentValidatorResult validate(String content) {
 
-		ContentValidatorResult result = new ContentValidatorResult();
-
 		if (content == null) {
-			result.setReceivedValue("NULL");
-			result.setValid(false);
-		} else {
-			result.setReceivedValue(
-					content.length() > MAX_EXPECTED_LENGTH ? content.substring(0, MAX_EXPECTED_LENGTH) + "..."
-							: content);
-			result.setValid(this.controlledValues.contains(content));
+			return ContentValidatorResult.diagnostic(false, ValidationDiagnostic.NULL_VALUE);
 		}
 
+		ContentValidatorResult result = new ContentValidatorResult();
+		result.setReceivedValue(
+				content.length() > MAX_EXPECTED_LENGTH ? content.substring(0, MAX_EXPECTED_LENGTH) + "..."
+						: content);
+		result.setValid(this.controlledValues.contains(content));
 		return result;
 	}
 

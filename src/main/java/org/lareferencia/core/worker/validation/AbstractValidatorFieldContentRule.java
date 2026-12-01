@@ -27,6 +27,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import org.lareferencia.core.worker.validation.validator.ContentValidatorResult;
+import org.lareferencia.core.worker.validation.validator.ValidationDiagnostic;
 import org.lareferencia.core.metadata.OAIRecordMetadata;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -92,10 +93,7 @@ public abstract class AbstractValidatorFieldContentRule extends AbstractValidato
 
 		// SI NO HAY OCCRS LO INDICA COMO UN VALOR DE RESULTADO
 		if (occurrences.size() == 0) {
-			ContentValidatorResult occurrenceResult = new ContentValidatorResult();
-			occurrenceResult.setReceivedValue("no_occurrences_found");
-			occurrenceResult.setValid(false);
-			results.add(occurrenceResult);
+			results.add(ContentValidatorResult.diagnostic(false, ValidationDiagnostic.NO_OCCURRENCES));
 		}
 
 		result.setRule(this);

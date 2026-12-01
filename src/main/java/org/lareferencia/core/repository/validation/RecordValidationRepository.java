@@ -25,6 +25,7 @@ import org.apache.logging.log4j.Logger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Repository;
+import org.lareferencia.core.metadata.SnapshotMetadata;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -67,6 +68,26 @@ public class RecordValidationRepository {
     // Cached PreparedStatement SQL per snapshot (dynamic based on rules)
     private final Map<Long, String> insertSqlCache = new HashMap<>();
     private final Map<Long, List<Long>> ruleIdsCache = new HashMap<>();
+
+    /** The harvest key survives identifier rewrites made during transformation. */
+    public String publishedHash(SnapshotMetadata snapshot, String catalogId)
+            throws SQLException {
+        if (!dbManager.hasDatabase(snapshot)) return null;
+        try (Connection connection = dbManager.openReadOnlyConnection(snapshot);
+                PreparedStatement query = connection.prepareStatement(
+                        "SELECT * FROM record_validation WHERE identifier_hash = ?")) {
+            query.setString(1, catalogId);
+            try (ResultSet rows = query.executeQuery()) {
+                if (!rows.next()) return null;
+                // Older snapshots predate tombstones.
+                var columns = rows.getMetaData();
+                for (int i = 1; i <= columns.getColumnCount(); i++) {
+                    if ("deleted".equals(columns.getColumnName(i)) && rows.getBoolean(i)) return null;
+                }
+                return rows.getString("published_metadata_hash");
+            }
+        }
+    }
 
     /**
      * Registers the rule IDs for a snapshot (needed for dynamic column binding).

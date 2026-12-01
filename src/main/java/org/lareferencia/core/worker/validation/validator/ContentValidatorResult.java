@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation.validator;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -41,6 +42,22 @@ public class ContentValidatorResult {
 
 	private boolean valid;
 	private String receivedValue;
+
+    @ToString.Exclude
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private ValidationDiagnostic diagnostic;
+
+    public void setReceivedValue(String value) {
+        this.receivedValue = value;
+        this.diagnostic = null;
+    }
+
+    /** Keep the historical report text for stored statistics and older clients. */
+    public static ContentValidatorResult diagnostic(boolean valid, ValidationDiagnostic message) {
+        var result = new ContentValidatorResult(valid, message.reportText());
+        result.diagnostic = message;
+        return result;
+    }
 
 	/**
 	 * Creates an empty validation result.
