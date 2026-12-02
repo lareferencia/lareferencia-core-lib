@@ -92,14 +92,15 @@ public class ValidatorRuleSchemaService {
      * Returns schema definition for a specific class.
      */
     public RuleSchemaDefinition getSchemaForClass(String className, Locale locale) {
+        String canonicalName = RuleTypeAliases.canonicalName(className);
         RuleSchemaDefinition definition = cachedValidatorSchemas.stream()
-                .filter(s -> s.getClassName().equals(className))
+                .filter(s -> s.getClassName().equals(canonicalName))
                 .findFirst()
                 .orElse(null);
 
         if (definition == null) {
             definition = cachedTransformerSchemas.stream()
-                    .filter(s -> s.getClassName().equals(className))
+                    .filter(s -> s.getClassName().equals(canonicalName))
                     .findFirst()
                     .orElse(null);
         }
@@ -216,10 +217,19 @@ public class ValidatorRuleSchemaService {
     private List<FieldInfo> collectAnnotatedFields(Class<?> clazz) {
         List<FieldInfo> fields = new ArrayList<>();
 
+        // Match the JSON shape exposed by XPath rules and their shared selector.
+        var ignore = org.lareferencia.core.worker.validation.xpath.XPathSelectedRule.class.isAssignableFrom(clazz)
+                ? clazz.getAnnotation(com.fasterxml.jackson.annotation.JsonIgnoreProperties.class) : null;
+        var ignored = ignore == null ? java.util.Set.<String>of() : java.util.Set.of(ignore.value());
+
         // Walk up the class hierarchy
         Class<?> current = clazz;
         while (current != null && current != Object.class) {
             for (Field field : current.getDeclaredFields()) {
+                if (field.isAnnotationPresent(com.fasterxml.jackson.annotation.JsonUnwrapped.class)) {
+                    fields.addAll(collectAnnotatedFields(field.getType()));
+                    continue;
+                }
                 SchemaProperty schemaProp = field.getAnnotation(SchemaProperty.class);
                 JsonProperty jsonProp = field.getAnnotation(JsonProperty.class);
 
@@ -229,7 +239,7 @@ public class ValidatorRuleSchemaService {
                     info.name = jsonProp != null ? jsonProp.value() : field.getName();
                     info.schemaProperty = schemaProp;
                     info.order = schemaProp != null ? schemaProp.order() : 100;
-                    fields.add(info);
+                    if (!ignored.contains(info.name)) fields.add(info);
                 }
             }
             current = current.getSuperclass();
