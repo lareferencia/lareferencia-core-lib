@@ -243,6 +243,7 @@ public class ValidatorRuleSchemaService {
         schema.put("type", "object");
 
         Map<String, Object> properties = new LinkedHashMap<>();
+        List<String> required = new ArrayList<>();
 
         for (FieldInfo info : fields) {
             Map<String, Object> prop = new LinkedHashMap<>();
@@ -266,6 +267,21 @@ public class ValidatorRuleSchemaService {
                 if (!desc.isEmpty()) {
                     prop.put("description", desc);
                 }
+                if (info.schemaProperty.required()) {
+                    required.add(fieldName);
+                }
+                if (info.schemaProperty.choices().length > 0) {
+                    var choices = new ArrayList<Map<String, String>>();
+                    for (String value : info.schemaProperty.choices()) {
+                        String key = "rule." + className + ".field." + fieldName + ".choice." + value;
+                        choices.add(Map.of("const", value, "title", locale == null ? value : message(key, value, locale)));
+                    }
+                    prop.put("oneOf", choices);
+                }
+                if ("object".equals(type) && info.field.getGenericType() instanceof java.lang.reflect.ParameterizedType map
+                        && map.getRawType() == Map.class && map.getActualTypeArguments()[1] == String.class) {
+                    prop.put("additionalProperties", Map.of("type", "string"));
+                }
                 if (!info.schemaProperty.defaultValue().isEmpty()) {
                     prop.put("default", parseDefault(info.schemaProperty.defaultValue(), type));
                 }
@@ -283,6 +299,7 @@ public class ValidatorRuleSchemaService {
         }
 
         schema.put("properties", properties);
+        if (!required.isEmpty()) schema.put("required", required);
         return schema;
     }
 

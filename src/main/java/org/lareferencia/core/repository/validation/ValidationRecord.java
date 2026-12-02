@@ -54,7 +54,7 @@ public class ValidationRecord {
     private String changeType;
     private String publishedMetadataHash;
 
-    // Rule results: ruleId -> isValid
+    // A present key with a null result means that the rule did not apply to this record.
     private Map<Long, Boolean> ruleResults = new HashMap<>();
 
     /**

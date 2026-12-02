@@ -583,8 +583,10 @@ public class RecordValidationRepository {
 
         // Set rule columns
         for (Long ruleId : ruleIds) {
-            Boolean ruleResult = record.getRuleResults().get(ruleId);
-            stmt.setInt(idx++, ruleResult != null && ruleResult ? 1 : 0); // Handle null as false/0
+            // Older callers omit missing results; their existing default is a failed rule.
+            Boolean ruleResult = record.getRuleResults().getOrDefault(ruleId, false);
+            if (ruleResult == null) stmt.setNull(idx++, java.sql.Types.BOOLEAN);
+            else stmt.setInt(idx++, ruleResult ? 1 : 0);
         }
     }
 
@@ -606,8 +608,8 @@ public class RecordValidationRepository {
         // Map rule columns
         Map<Long, Boolean> ruleResults = new HashMap<>();
         for (Long ruleId : ruleIds) {
-            int value = rs.getInt("rule_" + ruleId);
-            ruleResults.put(ruleId, value == 1);
+            boolean valid = rs.getBoolean("rule_" + ruleId);
+            ruleResults.put(ruleId, rs.wasNull() ? null : valid);
         }
         record.setRuleResults(ruleResults);
 

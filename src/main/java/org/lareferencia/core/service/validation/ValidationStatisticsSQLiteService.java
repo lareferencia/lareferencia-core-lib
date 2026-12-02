@@ -202,16 +202,11 @@ public class ValidationStatisticsSQLiteService implements IValidationStatisticsS
         Map<Long, Boolean> ruleResults = new HashMap<>();
         for (ValidatorRuleResult ruleResult : validationResult.getRulesResults()) {
             Long ruleId = ruleResult.getRule().getRuleId();
-            ruleResults.put(ruleId, ruleResult.getValid());
-
-            // Update in-memory stats and facets
-            if (ruleResult.getValid()) {
-                currentStats.incrementRuleValid(ruleId);
-                currentStats.updateFacet("valid_rules", ruleId.toString());
-            } else {
-                currentStats.incrementRuleInvalid(ruleId);
-                currentStats.updateFacet("invalid_rules", ruleId.toString());
+            if (!ruleResult.isApplicable()) {
+                ruleResults.put(ruleId, null);
+                continue;
             }
+            ruleResults.put(ruleId, ruleResult.getValid());
 
             // Collect occurrences if detailedDiagnose enabled
             if (detailedDiagnose && ruleResult.getRule().isStoreOccurrences()) {
@@ -227,18 +222,7 @@ public class ValidationStatisticsSQLiteService implements IValidationStatisticsS
         }
         validationRecord.setRuleResults(ruleResults);
 
-        // Update global stats and facets
-        currentStats.incrementTotalRecords();
-        if (validationResult.isValid()) {
-            currentStats.incrementValidRecords();
-        }
-        if (validationResult.isTransformed()) {
-            currentStats.incrementTransformedRecords();
-        }
-
-        // Update record-level facets
-        currentStats.updateFacet("record_is_valid", String.valueOf(validationResult.isValid()));
-        currentStats.updateFacet("record_is_transformed", String.valueOf(validationResult.isTransformed()));
+        currentStats.updateFromRecord(validationRecord);
 
         // Buffer the record
         recordBuffer.add(validationRecord);
@@ -669,11 +653,14 @@ public class ValidationStatisticsSQLiteService implements IValidationStatisticsS
             throws IOException {
         List<String> validRulesID = new ArrayList<>();
         List<String> invalidRulesID = new ArrayList<>();
+        List<String> notApplicableRulesID = new ArrayList<>();
         Map<String, List<String>> validOccurrences = new HashMap<>();
         Map<String, List<String>> invalidOccurrences = new HashMap<>();
 
         for (Map.Entry<Long, Boolean> entry : record.getRuleResults().entrySet()) {
-            if (entry.getValue()) {
+            if (entry.getValue() == null) {
+                notApplicableRulesID.add(entry.getKey().toString());
+            } else if (entry.getValue()) {
                 validRulesID.add(entry.getKey().toString());
             } else {
                 invalidRulesID.add(entry.getKey().toString());
@@ -705,6 +692,7 @@ public class ValidationStatisticsSQLiteService implements IValidationStatisticsS
                 invalidOccurrences,
                 validRulesID,
                 invalidRulesID);
+        observation.setNotApplicableRuleIds(notApplicableRulesID);
         // The SQLite row has an OAI datestamp, but no time of validation.
         observation.setValidationDate(null);
         return observation;

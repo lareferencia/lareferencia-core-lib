@@ -72,7 +72,9 @@ public class ValidatorImpl implements IValidator {
 			try {
 				ValidatorRuleResult ruleResult = rule.validate(metadata);
 				reusableResult.getRulesResults().add(ruleResult);
-				isRecordValid &= (ruleResult.getValid() || !rule.getMandatory());
+				if (ruleResult.isApplicable() && rule.getMandatory() && !ruleResult.getValid()) {
+					isRecordValid = false;
+				}
 			}
 			catch (Exception | Error e) {
 				throw new ValidationException("Error validating metadata " +  metadata.getIdentifier() + " rule: " + rule.getRuleId()  + " class: " +  rule.getClass() + " :: " +  e.getMessage(), e);

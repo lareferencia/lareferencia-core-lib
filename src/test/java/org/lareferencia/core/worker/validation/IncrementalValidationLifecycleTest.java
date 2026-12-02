@@ -118,6 +118,43 @@ class IncrementalValidationLifecycleTest {
         assertFalse(frozen.getRuleDefinition(8L).getOccurrenceCaptureEnabled());
     }
 
+    @Test void skippedMandatoryRuleKeepsRecordValidAndIsAbsentFromPassAndFailCounts() throws Exception {
+        worker.setIncremental(false);
+        var model = new org.lareferencia.core.domain.Validator();
+        network.setValidator(model);
+        child.registerRule(7L, "Conditional rule", "", "ALL", true);
+        var rule = mock(IValidatorRule.class);
+        when(rule.getRuleId()).thenReturn(7L);
+        when(rule.getMandatory()).thenReturn(true);
+        var skipped = new ValidatorRuleResult(rule, null, List.of());
+        skipped.setApplicable(false);
+        when(rule.validate(any())).thenReturn(skipped);
+        var validator = new ValidatorImpl();
+        validator.getRules().add(rule);
+        var service = mock(ValidationService.class);
+        when(service.createValidatorFromModel(model)).thenReturn(validator);
+        field(worker, "validationManager", service);
+        var store = mock(IMetadataStore.class);
+        when(store.getMetadata(child, "original")).thenReturn("<metadata/>");
+        field(worker, "metadataStoreService", store);
+
+        worker.run();
+
+        assertEquals(SnapshotStatus.VALID, states.get(2L));
+        var summary = statistics.getSnapshotValidationStats(2L);
+        assertEquals(1, summary.getValidRecords());
+        assertEquals(0L, summary.getRuleStats(7L).getValidCount());
+        assertEquals(0L, summary.getRuleStats(7L).getInvalidCount());
+        var page = org.springframework.data.domain.PageRequest.of(0, 10);
+        var observation = statistics.queryValidationStatsObservationsBySnapshotID(2L, List.of(), page)
+                .getContent().get(0);
+        assertTrue(observation.getValidRulesIDList().isEmpty());
+        assertTrue(observation.getInvalidRulesIDList().isEmpty());
+        assertEquals(List.of("7"), observation.getNotApplicableRuleIds());
+        assertEquals(0L, records.countWithFilters(2L, List.of("valid_rules@@7")));
+        assertEquals(0L, records.countWithFilters(2L, List.of("invalid_rules@@7")));
+    }
+
     @Test void requestedFullValidationDoesNotReuseParent() throws Exception {
         worker.setIncremental(false);
         // A full run must traverse the inherited record; storage failure must not publish VALID.

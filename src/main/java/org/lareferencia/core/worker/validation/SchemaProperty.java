@@ -66,4 +66,9 @@ public @interface SchemaProperty {
      * Order in form display. Lower values appear first.
      */
     int order() default 100;
+
+    /** Configured values of a string selector, in display order. */
+    String[] choices() default {};
+
+    boolean required() default false;
 }
