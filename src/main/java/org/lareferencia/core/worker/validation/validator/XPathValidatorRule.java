@@ -27,9 +27,15 @@ import lombok.Getter;
         category = "conditions",
         xpathAssertion = true,
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Para exigir autor en los libros, usá «Aplicar cuando» para identificar libros y la expresión principal para buscar autores."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "To require an author for books, use the applicability condition to identify books and the main expression to find authors."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Para exigir autor nos livros, use a condição de aplicabilidade para identificar livros e a expressão principal para procurar autores.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Elegí si querés evaluar una condición booleana XPath 1.0 o contar los nodos seleccionados y comparar el total con la cantidad esperada. «Aplicar cuando» admite otra condición booleana. Si es falsa, el registro queda como «No aplica» para esta regla.",
+                    example = "Para exigir un título principal, usá el modo de nodos con //xoai:element[@name='title']/xoai:element[@name='none']/xoai:field[@name='value'] y pedí al menos una coincidencia. Dos títulos también cumplen."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose a true/false XPath 1.0 assertion or select nodes and compare their count with the expected number. “Apply when” takes a separate boolean condition. A false condition marks the rule as not applicable to that record.",
+                    example = "To require a main title, select nodes with //xoai:element[@name='title']/xoai:element[@name='none']/xoai:field[@name='value'] and require at least one match. Two titles also pass."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Escolha entre avaliar uma condição booleana em XPath 1.0 e contar os nós selecionados. No segundo modo, indique quantas correspondências espera encontrar. «Aplicar quando» aceita uma condição booleana independente. Se for falsa, a regra não se aplica ao registo.",
+                    example = "Para exigir um título principal, selecione nós com //xoai:element[@name='title']/xoai:element[@name='none']/xoai:field[@name='value'] e exija pelo menos uma correspondência. Dois títulos também satisfazem a regra.")
         })
 public final class XPathValidatorRule extends AbstractValidatorRule {
     @Getter @SchemaProperty(uiType = "textarea", order = 1)

@@ -21,6 +21,7 @@
 package org.lareferencia.core.worker.validation.validator;
 
 import org.lareferencia.core.worker.validation.QuantifierValues;
+import org.lareferencia.core.worker.validation.ExplainsValidation;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lareferencia.core.metadata.OAIRecordMetadata;
@@ -50,15 +51,21 @@ import lombok.Setter;
 @ValidatorRuleMeta(
         category = "conditions",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Combiná comprobaciones de tipo y derechos con AND u OR en la expresión de campos."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Combine type and rights checks using AND or OR in the field expression."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Combine verificações de tipo e direitos com AND ou OR na expressão de campos.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Compará valores de campos XOAI con == para texto exacto o =% para una expresión regular que abarque todo el valor. Escribí cada valor entre comillas simples ('). El cuantificador se aplica a cada comparación antes de combinar sus resultados con AND, OR, NOT y paréntesis.",
+                    example = "dc.title.none=%'.+' AND (dc.contributor.author=%'.+' OR dc.contributor.editor=%'.+')\nCon «Uno o más», un título y un editor bastan. En «Cómo se evaluó» podés ver qué encontró cada rama."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Compare XOAI field values with == for an exact string or =% for a regular expression matching the entire value. Enclose values in single quotes. The quantifier applies to each comparison before the results are combined using AND, OR and NOT. Use parentheses to group comparisons.",
+                    example = "dc.title.none=%'.+' AND (dc.contributor.author=%'.+' OR dc.contributor.editor=%'.+')\nWith “One or more”, a title and an editor suffice. Open “How it was evaluated” to see the values in each branch."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Compare valores de campos XOAI com == para texto exato ou =% para uma expressão regular que abranja todo o valor. Delimite os valores com plicas ('). O quantificador aplica-se a cada comparação antes de combinar os resultados com AND, OR, NOT e parênteses.",
+                    example = "dc.title.none=%'.+' AND (dc.contributor.author=%'.+' OR dc.contributor.editor=%'.+')\nCom «Uma ou mais», bastam um título e um editor. Abra «Como foi avaliada» para ver os valores de cada ramo.")
         })
-public class FieldExpressionValidatorRule extends AbstractValidatorRule {
+public class FieldExpressionValidatorRule extends AbstractValidatorRule implements ExplainsValidation {
 
 	private static Logger logger = LogManager.getLogger(FieldExpressionValidatorRule.class);
 
-	@SchemaProperty(uiType = "textarea", order = 1)
+	@SchemaProperty(uiType = "textarea", order = 1, required = true)
 	@JsonProperty("expression")
 	private String expression;
 
@@ -75,10 +82,19 @@ public class FieldExpressionValidatorRule extends AbstractValidatorRule {
 	}
 
 	@Override
-	public void setQuantifier(QuantifierValues quantifier) {
+	public synchronized void setQuantifier(QuantifierValues quantifier) {
 		super.setQuantifier(quantifier);
 		evaluator = new FieldExpressionEvaluator(quantifier);
 	}
+
+    public synchronized void setExpression(String expression) {
+        this.expression = expression;
+    }
+
+    @Override
+    public synchronized void validateConfiguration() {
+        evaluator.prepare(expression);
+    }
 
 	/**
 	 * Validates the metadata against the configured expression.
@@ -86,24 +102,27 @@ public class FieldExpressionValidatorRule extends AbstractValidatorRule {
 	 * @param metadata the metadata to validate
 	 * @return the validation result
 	 */
-	public ValidatorRuleResult validate(OAIRecordMetadata metadata) {
+	public synchronized ValidatorRuleResult validate(OAIRecordMetadata metadata) {
 
-		ValidatorRuleResult result = new ValidatorRuleResult();
+        validateConfiguration();
+        boolean valid = false;
+        try {
+            valid = evaluator.evaluate(expression, metadata);
+        } catch (Exception | StackOverflowError e) {
+            logger.error("Error evaluating expression {} for {}", expression, metadata.getIdentifier(), e);
+        }
+        return result(valid);
+    }
 
-		boolean isRuleValid = false;
+    @Override
+    public synchronized Preview explain(OAIRecordMetadata metadata) {
+        validateConfiguration();
+        var trace = new FieldExpressionTrace(metadata);
+        boolean valid = evaluator.evaluate(expression, trace);
+        return new Preview(result(valid), trace.root());
+    }
 
-		try {
-			isRuleValid = evaluator.evaluate(expression, metadata);
-		} catch (Exception | StackOverflowError e) {
-			logger.error(e + " oai_identifier:" + metadata.getIdentifier() + " msg:: " + e.getMessage() + "  regexp= "
-					+ expression);
-		}
-
-		result.setRule(this);
-		result.setResults(evaluator.getEvaluationResults());
-		result.setValid(isRuleValid);
-		return result;
-
-	}
-
+    private ValidatorRuleResult result(boolean valid) {
+        return new ValidatorRuleResult(this, valid, evaluator.getEvaluationResults());
+    }
 }

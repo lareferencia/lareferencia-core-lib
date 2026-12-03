@@ -41,9 +41,15 @@ import lombok.ToString;
 @ValidatorRuleMeta(
         category = "values",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Para exigir un año de cuatro cifras, elegí el campo XOAI y usá el patrón [0-9]{4}."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "To require a four-digit year, choose the XOAI field and use the pattern [0-9]{4}."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Para exigir um ano de quatro dígitos, escolha o campo XOAI e use o padrão [0-9]{4}.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Indicá el campo XOAI y una expresión regular Java. El patrón debe coincidir con el valor completo. Usá el cuantificador para definir cuántas ocurrencias deben tener ese formato.",
+                    example = "En dc.date.issued, [0-9]{4} acepta 2024. El valor 2024-06 contiene más caracteres y falla."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Specify an XOAI field and a Java regular expression. The pattern must match the entire value. Use the quantifier to specify how many occurrences must have that format.",
+                    example = "On dc.date.issued, [0-9]{4} accepts 2024. The value 2024-06 contains additional characters and fails."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Indique o campo XOAI e uma expressão regular Java. O padrão deve corresponder ao valor completo. Use o quantificador para definir quantas ocorrências devem ter esse formato.",
+                    example = "Em dc.date.issued, [0-9]{4} aceita 2024. O valor 2024-06 contém mais caracteres e falha.")
         })
 public class RegexFieldContentValidatorRule extends AbstractValidatorFieldContentRule {
 

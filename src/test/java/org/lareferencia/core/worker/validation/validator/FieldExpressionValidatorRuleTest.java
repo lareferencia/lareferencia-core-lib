@@ -23,6 +23,9 @@ package org.lareferencia.core.worker.validation.validator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.lareferencia.core.worker.validation.RuleConfigurationException;
 import org.lareferencia.core.metadata.OAIRecordMetadata;
 import org.lareferencia.core.worker.validation.QuantifierValues;
 import org.lareferencia.core.worker.validation.ValidatorRuleResult;
@@ -48,6 +51,103 @@ class FieldExpressionValidatorRuleTest {
         FieldExpressionValidatorRule rule = new FieldExpressionValidatorRule();
         rule.setQuantifier(quantifier);
         return rule;
+    }
+
+    @Test
+    void explainsNestedOperatorsInSourceOrderOnlyDuringPreview() {
+        var rule = createRuleWithQuantifier(QuantifierValues.ONE_OR_MORE);
+        rule.setStoreOccurrences(true);
+        rule.setExpression("dc.type=='book' AND (dc.type=='thesis' OR NOT dc.editor=%'.+')");
+        when(metadata.getFieldOcurrences("dc.type")).thenReturn(Arrays.asList("book", "report"));
+
+        var preview = rule.explain(metadata);
+        var root = preview.explanation();
+        assertTrue(preview.result().getValid());
+        assertTrue(root.valid());
+        assertEquals("AND", root.label());
+        var first = root.children().get(0);
+        assertEquals("dc.type=='book'", first.label());
+        assertEquals(1, first.values().matched());
+        assertEquals(2, first.values().total());
+        var or = root.children().get(1);
+        assertEquals("OR", or.label());
+        assertFalse(or.children().get(0).valid());
+        assertEquals(2, or.children().get(0).values().offset());
+        var not = or.children().get(1);
+        assertEquals("NOT", not.label());
+        assertTrue(not.valid());
+        assertFalse(not.children().get(0).valid());
+        assertEquals(0, not.children().get(0).values().total());
+        assertEquals(Arrays.asList(true, false, false, false),
+                preview.result().getResults().stream().map(ContentValidatorResult::isValid).toList());
+        verify(metadata, times(2)).getFieldOcurrences("dc.type");
+        verify(metadata).getFieldOcurrences("dc.editor");
+
+        var profile = rule.validate(metadata);
+        assertEquals(preview.result().getValid(), profile.getValid());
+        assertEquals(1, profile.getResults().size());
+        assertEquals(ValidationDiagnostic.NO_OCCURRENCES, profile.getResults().get(0).getDiagnostic());
+    }
+
+    @Test
+    void explainsAQuantifierThatAcceptsAnAbsentField() {
+        var rule = createRuleWithQuantifier(QuantifierValues.ZERO_ONLY);
+        rule.setExpression("dc.unknown=='book'");
+        var preview = rule.explain(metadata);
+        assertTrue(preview.explanation().valid());
+        assertEquals(QuantifierValues.ZERO_ONLY, preview.explanation().values().quantifier());
+        assertTrue(preview.result().getResults().isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+        "NOT campoMalEscrito|FIELD_EXPRESSION_OPERAND|campoMalEscrito|5",
+        "dc.title='book'|FIELD_EXPRESSION_OPERAND|dc.title='book'|1",
+        "dc.title=='book|FIELD_EXPRESSION_OPERAND|dc.title=='book|1",
+        "dc.title=='book' 'oops'|FIELD_EXPRESSION_OPERATOR|'oops'|18",
+        "dc.title=='book' AND|FIELD_EXPRESSION_INCOMPLETE|AND|18",
+        "(dc.title=='book'|FIELD_EXPRESSION_OPEN|(|1",
+        "dc.title=='book')|FIELD_EXPRESSION_CLOSE|)|17",
+        "dc.title=='book' OR dc.missing=%'['|FIELD_EXPRESSION_REGEX|dc.missing=%'['|21",
+        "NOT (AND dc.title=='book')|FIELD_EXPRESSION_OPERAND|AND|6",
+        "dc.title=='📖' dc.type=='book'|FIELD_EXPRESSION_OPERATOR|dc.type=='book'|15"
+    })
+    void rejectsMalformedDraftsBeforeReadingMetadata(String expression, String code, String fragment, int position) {
+        var rule = createRuleWithQuantifier(QuantifierValues.ONE_OR_MORE);
+        rule.setExpression(expression);
+        var error = assertThrows(RuleConfigurationException.class, rule::validateConfiguration);
+        assertEquals(code, error.getCode());
+        assertEquals("expression", error.getField());
+        assertEquals(fragment, error.getParameters().get("fragment"));
+        assertEquals(position, error.getParameters().get("position"));
+        assertThrows(RuleConfigurationException.class, () -> rule.validate(metadata));
+        verifyNoInteractions(metadata);
+    }
+
+    @Test
+    void rejectsBlankDraftsAndPreservesRepeatedNegation() {
+        var rule = createRuleWithQuantifier(QuantifierValues.ONE_OR_MORE);
+        assertEquals("FIELD_EXPRESSION_REQUIRED", assertThrows(RuleConfigurationException.class,
+                rule::validateConfiguration).getCode());
+        rule.setExpression("  ");
+        assertThrows(RuleConfigurationException.class, rule::validateConfiguration);
+        rule.setExpression("NOT NOT dc.title=='book'");
+        when(metadata.getFieldOcurrences("dc.title")).thenReturn(java.util.List.of("book"));
+        assertTrue(rule.validate(metadata).getValid());
+    }
+
+    @Test
+    void recompilesAfterEditingAndKeepsQuotedOperatorsLiteral() {
+        var rule = createRuleWithQuantifier(QuantifierValues.ONE_OR_MORE);
+        rule.setExpression("NOT campoMalEscrito");
+        assertThrows(RuleConfigurationException.class, rule::validateConfiguration);
+        rule.setExpression("(dc.title=='A (AND) B' OR dc.title=%'(OR|NOT)')");
+        when(metadata.getFieldOcurrences("dc.title")).thenReturn(java.util.List.of("A (AND) B"));
+        assertTrue(rule.validate(metadata).getValid());
+        rule.setExpression("dc.title=%'['");
+        assertThrows(RuleConfigurationException.class, rule::validateConfiguration);
+        rule.setExpression("dc.title=='['");
+        assertFalse(rule.validate(metadata).getValid());
     }
 
     @Test

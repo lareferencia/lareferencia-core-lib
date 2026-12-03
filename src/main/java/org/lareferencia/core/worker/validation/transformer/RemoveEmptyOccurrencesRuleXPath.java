@@ -17,9 +17,15 @@ import org.w3c.dom.Node;
         category = "cleanup",
         xoaiExample = "dc.description.*",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Seleccioná los elementos de valor con XPath, incluidos los vacíos. La regla elimina los que carecen de contenido o solo tienen espacios."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Select the value elements with XPath, including empty elements. The rule removes empty and whitespace-only values."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Selecione os elementos de valor com XPath, incluindo os vazios. A regra remove os que estão vazios ou contêm apenas espaços.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Seleccioná con XPath los elementos de valor que querés limpiar. Incluí en la selección los elementos vacíos para que la regla pueda retirarlos. También elimina los que contienen solo espacios.",
+                    example = "Generá el XPath desde dc.identifier.uri. Al probarlo con un URI vacío y otro con texto, el resultado conserva el segundo."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Select the value elements to clean with XPath. Include empty elements in the selection so that the rule can remove them. Elements containing only whitespace are also removed.",
+                    example = "Generate the XPath from dc.identifier.uri. When tested with an empty URI and another containing text, the result keeps the latter."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Selecione com XPath os elementos de valor a limpar. Inclua os elementos vazios na seleção para que a regra os possa retirar. Os que contêm apenas espaços também são eliminados.",
+                    example = "Gere o XPath a partir de dc.identifier.uri. Ao testar com um URI vazio e outro com texto, o resultado conserva o segundo.")
         })
 public final class RemoveEmptyOccurrencesRuleXPath extends AbstractTransformerRule implements XPathSelectedRule {
     @Getter @Setter @JsonUnwrapped

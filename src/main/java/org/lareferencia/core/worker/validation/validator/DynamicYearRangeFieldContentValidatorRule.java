@@ -49,9 +49,15 @@ import lombok.ToString;
 @ValidatorRuleMeta(
         category = "values",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Extraé el año de una fecha y fijá cuántos años hacia atrás o adelante se admiten."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Extract the year from a date and set how many years in the past or future are allowed."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Extraia o ano de uma data e defina quantos anos no passado ou no futuro são aceites.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Configurá una expresión regular cuya primera coincidencia sea el año numérico. Indicá cuántos años hacia atrás y hacia adelante admite el perfil respecto del año actual. Los dos extremos se incluyen.",
+                    example = "Con ^[0-9]{4}, 10 años hacia atrás y 1 hacia adelante, en 2030 se admitiría el intervalo 2020–2031. De 2024-06-15 se evalúa 2024."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Configure a regular expression whose first match is the numeric year. Set how many years before and after the current year the profile accepts. Both endpoints are included.",
+                    example = "With ^[0-9]{4}, 10 years back and 1 year ahead, the range in 2030 would be 2020–2031. For 2024-06-15 the rule evaluates 2024."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Configure uma expressão regular cuja primeira correspondência seja o ano em algarismos. Indique quantos anos antes e depois do ano atual o perfil aceita. Os dois limites estão incluídos.",
+                    example = "Com ^[0-9]{4}, 10 anos para trás e 1 para a frente, em 2030 o intervalo seria 2020–2031. Em 2024-06-15, a regra avalia o ano 2024.")
         })
 public class DynamicYearRangeFieldContentValidatorRule extends AbstractValidatorFieldContentRule {
 

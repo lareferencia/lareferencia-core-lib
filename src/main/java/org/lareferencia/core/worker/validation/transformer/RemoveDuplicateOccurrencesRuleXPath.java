@@ -17,9 +17,15 @@ import org.w3c.dom.Node;
         category = "cleanup",
         xoaiExample = "dc.identifier.doi.*",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Seleccioná con XPath únicamente los elementos de DOI para eliminar valores repetidos dentro de esa selección."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Use XPath to select only the DOI elements and remove repeated values within that selection."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Selecione com XPath apenas os elementos de DOI para remover valores repetidos nessa seleção.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Delimitá con XPath los elementos de valor entre los que se buscarán duplicados. Para cada texto repetido se conserva el primer elemento seleccionado con ese texto.",
+                    example = "Generá el selector desde dc.identifier.doi. Dos DOI iguales en esa selección quedan en uno. Un valor igual en dc.identifier.uri queda fuera de la operación."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Select the value elements to check for duplicates with XPath. For each repeated text, the first selected element with that text is kept.",
+                    example = "Generate the selector from dc.identifier.doi. Two identical DOIs in that selection become one. An identical value in dc.identifier.uri is outside the operation."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Delimite com XPath os elementos de valor onde pretende procurar duplicados. Para cada texto repetido, conserva-se o primeiro elemento selecionado com esse texto.",
+                    example = "Gere o seletor a partir de dc.identifier.doi. Dois DOI iguais nessa seleção ficam reduzidos a um. Um valor idêntico em dc.identifier.uri fica fora da operação.")
         })
 public final class RemoveDuplicateOccurrencesRuleXPath extends AbstractTransformerRule implements XPathSelectedRule {
     @Getter @Setter @JsonUnwrapped

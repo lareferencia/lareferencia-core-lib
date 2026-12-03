@@ -44,9 +44,15 @@ import lombok.Setter;
 @ValidatorRuleMeta(
         category = "cleanup",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Indicá los campos que querés retirar de todos los registros del perfil, independientemente de su tamaño."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "List fields to remove from every record in the profile, regardless of record size."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Indique os campos a remover de todos os registos do perfil, independentemente do tamanho.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Indicá los campos XOAI que deben retirarse de cada registro del perfil. Por compatibilidad con perfiles anteriores, la regla aplica la lista a todos los registros procesados, cualquiera sea el umbral de tamaño configurado.",
+                    example = "Con dc.description.abstract en la lista, se retiran los resúmenes tanto de un registro pequeño como de uno grande."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "List the XOAI fields to remove from each record in the profile. This legacy rule applies the list to every processed record regardless of its configured size threshold.",
+                    example = "With dc.description.abstract in the list, abstracts are removed from both small and large records."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Indique os campos XOAI a retirar de cada registo do perfil. Por compatibilidade com perfis antigos, a regra aplica a lista a todos os registos processados, independentemente do limite de tamanho configurado.",
+                    example = "Com dc.description.abstract na lista, são retirados os resumos tanto de um registo pequeno como de um grande.")
         })
 public class ReduceHeavyRecords extends AbstractTransformerRule {
 

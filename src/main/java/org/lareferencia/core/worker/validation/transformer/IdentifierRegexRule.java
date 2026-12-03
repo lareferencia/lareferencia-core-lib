@@ -45,9 +45,15 @@ import java.util.Set;
 @ValidatorRuleMeta(
         category = "mapping",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Definí el patrón que reconoce el prefijo del identificador OAI y el texto que lo sustituye."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Set a pattern that matches the OAI identifier prefix and the text that replaces it."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Defina o padrão que identifica o prefixo do identificador OAI e o texto de substituição.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Aplicá una expresión regular y un reemplazo al identificador OAI-PMH del registro. Este identificador pertenece a la registro cosechado y es independiente de los campos dc.identifier del XML.",
+                    example = "Con búsqueda ^oai:antigo: y reemplazo oai:novo:, el identificador oai:antigo:42 pasa a oai:novo:42."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Apply a regular expression and replacement to the record’s OAI-PMH identifier. This identifier belongs to the harvested record and is independent of dc.identifier fields in the XML.",
+                    example = "With search pattern ^oai:antigo: and replacement oai:novo:, the identifier oai:antigo:42 becomes oai:novo:42."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Aplique uma expressão regular e uma substituição ao identificador OAI-PMH do registo. Este identificador pertence ao registo colhido e é independente dos campos dc.identifier do XML.",
+                    example = "Com pesquisa ^oai:antigo: e substituição oai:novo:, o identificador oai:antigo:42 passa a oai:novo:42.")
         })
 public class IdentifierRegexRule extends AbstractTransformerRule {
 

@@ -14,9 +14,15 @@ import org.lareferencia.core.worker.validation.xpath.XPathSelectedRule;
         category = "values",
         xoaiExample = "dc.date.*",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí las fechas con XPath. Usá [0-9]{4} como expresión regular si cada valor debe contener únicamente el año."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Select dates with XPath. Use [0-9]{4} as the regular expression when each value must contain just the year."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Selecione as datas com XPath. Use [0-9]{4} como expressão regular se cada valor deve conter apenas o ano.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Seleccioná primero las ocurrencias con XPath y aplicá la expresión regular al texto completo de cada una. Esto permite comprobar el formato solo en los nodos que cumplen el selector.",
+                    example = "Generá el XPath desde dc.date.issued. Con [0-9]{4}-[0-9]{2}, el valor 2024-06 cumple y 2024 falla. Las fechas en dc.date.available quedan fuera."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Select occurrences with XPath first, then apply the regular expression to the entire text of each occurrence. This restricts the format check to nodes matched by the selector.",
+                    example = "Generate the XPath from dc.date.issued. With [0-9]{4}-[0-9]{2}, the value 2024-06 passes and 2024 fails. Dates in dc.date.available are outside the selection."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Selecione primeiro as ocorrências com XPath e aplique a expressão regular ao texto completo de cada uma. Assim pode verificar o formato apenas nos nós abrangidos pelo seletor.",
+                    example = "Gere o XPath a partir de dc.date.issued. Com [0-9]{4}-[0-9]{2}, o valor 2024-06 cumpre e 2024 falha. As datas em dc.date.available ficam fora da seleção.")
         })
 @JsonIgnoreProperties("fieldname")
 public final class RegexContentValidatorRuleXPath extends RegexFieldContentValidatorRule implements XPathSelectedRule {

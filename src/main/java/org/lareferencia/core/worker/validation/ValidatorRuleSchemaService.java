@@ -196,7 +196,7 @@ public class ValidatorRuleSchemaService {
             var docs = documentation(meta.documentation(), locale);
             localized.setCapabilities(RuleCapabilities.forRule(clazz, meta));
             localized.setGuide(new RuleGuide(meta.category(), docs.map(ValidatorRuleMeta.Documentation::example).orElse(""),
-                    meta.xoaiExample()));
+                    meta.xoaiExample(), docs.map(ValidatorRuleMeta.Documentation::usage).orElse("")));
 
             // Installation bundles can override documentation supplied by an extension.
             String nameKey = "rule." + clazz.getSimpleName() + ".name";

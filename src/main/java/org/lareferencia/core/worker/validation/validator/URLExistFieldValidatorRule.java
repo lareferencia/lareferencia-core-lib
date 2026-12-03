@@ -39,9 +39,15 @@ import java.net.UnknownHostException;
 @ValidatorRuleMeta(
         category = "values",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Seleccioná el campo que contiene enlaces al recurso para comprobar si las URL responden."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose the field containing resource links to check whether the URLs respond."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha o campo que contém ligações ao recurso para verificar se os URL respondem.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Elegí el campo XOAI que contiene las URL. La comprobación se ejecuta desde el servidor mediante una petición HTTP HEAD y espera una respuesta 200. El diagnóstico identifica los enlaces mal formados y los errores de conexión.",
+                    example = "Para dc.identifier.uri, probá un registro con dos enlaces. Con «Todos», un enlace que responde 200 y otro que responde 404 hacen fallar la regla."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose the XOAI field containing the URLs. The server issues an HTTP HEAD request and expects a 200 response. Diagnostics identify malformed links and connection errors.",
+                    example = "For dc.identifier.uri, test a record with two links. With “All”, one link returning 200 and another returning 404 make the rule fail."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Escolha o campo XOAI que contém os endereços a verificar. O servidor envia um pedido HTTP HEAD e espera uma resposta 200. O diagnóstico identifica ligações mal formadas e erros de ligação.",
+                    example = "Para dc.identifier.uri, teste um registo com duas ligações. Com «Todas», uma ligação que devolva 200 e outra que devolva 404 fazem a regra falhar.")
         })
 public class URLExistFieldValidatorRule extends AbstractValidatorFieldContentRule {
 

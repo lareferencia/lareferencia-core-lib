@@ -54,9 +54,15 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 @ValidatorRuleMeta(
         category = "enrichment",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Definí una condición sobre los metadatos y el valor que se añade cuando se cumple."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Set a metadata condition and the value to add when it is satisfied."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Defina uma condição sobre os metadados e o valor a adicionar quando for satisfeita.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Definí una condición sobre campos XOAI, el campo de destino y el valor que se agrega al cumplirse. La opción de quitar duplicados también limpia las repeticiones que ya existen en el destino.",
+                    example = "Con dc.type.none=='book', destino dc.subject.none y valor Livro, un registro de tipo book recibe la materia Livro."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Set an XOAI field condition, a destination field and the value to add when the condition is true. Duplicate removal also cleans up repetitions already present in the destination.",
+                    example = "With dc.type.none=='book', destination dc.subject.none and value Livro, a record of type book receives the subject Livro."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Defina uma condição sobre campos XOAI, o campo de destino e o valor a acrescentar quando a condição for verdadeira. A opção de remover duplicados também elimina repetições já existentes no destino.",
+                    example = "Com dc.type.none=='book', destino dc.subject.none e valor Livro, um registo do tipo book recebe o assunto Livro.")
         })
 public class FieldContentConditionalAddOccrRule extends AbstractTransformerRule {
 

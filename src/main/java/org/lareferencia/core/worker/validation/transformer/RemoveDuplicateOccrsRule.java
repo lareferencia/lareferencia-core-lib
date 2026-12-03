@@ -55,9 +55,15 @@ import lombok.Setter;
 @ValidatorRuleMeta(
         category = "cleanup",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí un campo XOAI de identificadores. Si el mismo valor aparece varias veces, se conserva su primera aparición."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose an XOAI identifier field. When the same value occurs several times, its first occurrence is kept."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha um campo XOAI de identificadores. Se o mesmo valor aparecer várias vezes, conserva-se a primeira ocorrência.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Elegí el campo XOAI que admite varios valores. Cuando un valor se repite exactamente, se conserva su primera aparición en el orden del documento. Los valores distintos se mantienen.",
+                    example = "En dc.subject.none, Água, Solo, Água pasa a Água, Solo."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose the repeatable XOAI field. When the same value occurs more than once, its first occurrence in document order is kept. Distinct values are retained.",
+                    example = "In dc.subject.none, Água, Solo, Água becomes Água, Solo."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Escolha o campo XOAI repetível. Quando um valor se repete exatamente, é conservada a primeira ocorrência na ordem do documento. Os valores distintos são mantidos.",
+                    example = "Em dc.subject.none, Água, Solo, Água passa a Água, Solo.")
         })
 public class RemoveDuplicateOccrsRule extends AbstractTransformerRule {
 

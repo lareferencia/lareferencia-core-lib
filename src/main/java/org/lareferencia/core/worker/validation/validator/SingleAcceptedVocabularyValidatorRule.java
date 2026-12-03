@@ -50,9 +50,15 @@ import org.lareferencia.core.worker.validation.ValidatorRuleResult;
         category = "vocabularies",
         fixedQuantifier = "ONE_ONLY",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Cargá el vocabulario de tipos y marcá los términos aceptados. La regla exige una única ocurrencia del vocabulario, incluso si hay dos valores idénticos."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Load the type vocabulary and mark its accepted terms. The rule requires a single vocabulary occurrence, even when two values are identical."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Carregue o vocabulário de tipos e marque os termos aceites. A regra exige uma única ocorrência do vocabulário, mesmo quando dois valores são idênticos.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Cargá el vocabulario completo y marcá los términos aceptados. Debe haber exactamente una ocurrencia del vocabulario y debe ser aceptada. Los términos de otros vocabularios pueden declararse para excluirlos de los diagnósticos.",
+                    example = "Si book se acepta y article pertenece al mismo vocabulario, un único book cumple. Dos ocurrencias de book fallan aunque tengan el mismo texto."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Load the complete vocabulary and mark which terms are accepted. Exactly one vocabulary occurrence must be present and it must be accepted. Terms from other vocabularies can be listed to omit them from diagnostics.",
+                    example = "If book is accepted and article belongs to the same vocabulary, a single book passes. Two occurrences of book fail even though their text is identical."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Carregue o vocabulário completo e assinale os termos aceites. Tem de existir exatamente uma ocorrência do vocabulário e esta tem de ser aceite. Pode indicar termos de outros vocabulários para os excluir dos diagnósticos.",
+                    example = "Se book for aceite e article pertencer ao mesmo vocabulário, uma única ocorrência de book cumpre. Duas ocorrências de book falham mesmo tendo texto idêntico.")
         })
 public class SingleAcceptedVocabularyValidatorRule extends AbstractValidatorRule {
     private static final int MAX_RESULT_TEXT_LENGTH = 255;

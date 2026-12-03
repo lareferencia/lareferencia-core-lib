@@ -46,9 +46,15 @@ import org.lareferencia.core.worker.validation.SchemaProperty;
 @ValidatorRuleMeta(
         category = "enrichment",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Indicá el campo de destino y un valor fijo, por ejemplo un código de idioma que corresponda a todos los registros del perfil."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Set a target field and fixed value, such as a language code shared by every record in the profile."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Indique o campo de destino e um valor fixo, como um código de idioma comum a todos os registos do perfil.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Elegí un campo XOAI de destino y un valor fijo. Se agrega una ocurrencia a cada registro. Activá la opción de omitir valores existentes si el perfil puede ejecutarse sobre XML que ya contiene ese valor.",
+                    example = "Con destino dc.language.iso y valor pt, un registro sin idioma recibe pt. Si ya contiene «pt», la opción de omitir valores existentes evita agregar otra ocurrencia."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose a destination XOAI field and a fixed value. One occurrence is added to each record. Enable skipping existing values if the XML may already contain that value.",
+                    example = "With target dc.language.iso and value pt, a record without a language receives pt. If it already contains “pt”, skipping existing values prevents another copy from being added."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Escolha um campo XOAI de destino e um valor fixo. É acrescentada uma ocorrência a cada registo. Ative a opção de ignorar valores existentes se o XML já puder conter esse valor.",
+                    example = "Com destino dc.language.iso e valor pt, um registo sem idioma recebe pt. Se o campo já contiver «pt», esta opção impede que a regra acrescente outra ocorrência.")
         })
 public class FieldAddRule extends AbstractTransformerRule {
 

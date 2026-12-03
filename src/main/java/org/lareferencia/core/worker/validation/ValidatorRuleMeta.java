@@ -45,6 +45,8 @@ public @interface ValidatorRuleMeta {
         String language();
         String name() default "";
         String help() default "";
+        /** Configuration and evaluation guidance displayed when the catalog entry is expanded. */
+        String usage() default "";
         String example() default "";
     }
 

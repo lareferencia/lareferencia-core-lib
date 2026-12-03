@@ -41,9 +41,15 @@ import org.lareferencia.core.worker.validation.SchemaProperty;
 @ValidatorRuleMeta(
         category = "cleanup",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Indicá el campo de procedencia y el prefijo, por ejemplo instname:, para conservar una sola ocurrencia con ese prefijo."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Set the provenance field and prefix, for example instname:, to keep one occurrence with that prefix."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Indique o campo de proveniência e o prefixo, por exemplo instname:, para conservar uma única ocorrência com esse prefixo.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Indicá un campo y un prefijo. Se conserva la primera ocurrencia que empieza por ese prefijo. Las siguientes que lo comparten se retiran aunque el texto que sigue al prefijo sea distinto.",
+                    example = "En dc.source.none con instname:A, reponame:B e instname:C, el prefijo instname: deja instname:A y reponame:B."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Specify a field and a prefix. The first occurrence starting with that prefix is kept. Later occurrences sharing the prefix are removed even when the remaining text differs.",
+                    example = "In dc.source.none with instname:A, reponame:B and instname:C, the prefix instname: leaves instname:A and reponame:B."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Indique um campo e um prefixo. Conserva-se a primeira ocorrência que começa por esse prefixo. As seguintes que o partilhem são retiradas mesmo que o restante texto seja diferente.",
+                    example = "Em dc.source.none com instname:A, reponame:B e instname:C, o prefixo instname: deixa instname:A e reponame:B.")
         })
 public class RemoveDuplicatePrefixedOccrs extends AbstractTransformerRule {
 

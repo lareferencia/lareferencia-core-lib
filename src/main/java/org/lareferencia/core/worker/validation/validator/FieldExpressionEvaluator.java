@@ -29,11 +29,13 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lareferencia.core.metadata.OAIRecordMetadata;
 import org.lareferencia.core.worker.validation.QuantifierValues;
+import org.lareferencia.core.worker.validation.EvaluationStep;
 
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -83,7 +85,8 @@ public class FieldExpressionEvaluator extends AbstractEvaluator<Boolean> {
 	/**
 	 * Quantifier for field matching.
 	 */
-	private QuantifierValues quantifier;
+	private final QuantifierValues quantifier;
+    private CompiledFieldExpression compiled;
 
 	/**
 	 * Creates an expression evaluator with the specified quantifier.
@@ -101,16 +104,30 @@ public class FieldExpressionEvaluator extends AbstractEvaluator<Boolean> {
 	@Getter
 	List<ContentValidatorResult> evaluationResults;
 
+    /** Validator drafts opt into strict compilation. Other callers keep their legacy expression grammar. */
+    void prepare(String expression) {
+        if (compiled == null || !compiled.source().equals(expression)) {
+            compiled = CompiledFieldExpression.compile(expression);
+        }
+    }
+
 	@Override
 	public Boolean evaluate(String expression, Object evaluationContext) {
-		evaluationResults = new ArrayList<ContentValidatorResult>();
+		if (compiled != null) prepare(expression);
+		evaluationResults = new ArrayList<>();
 		return super.evaluate(expression, evaluationContext);
-	};
+	}
 
 	@Override
 	protected Boolean toValue(String literal, Object metadataObject) {
 
-		OAIRecordMetadata metadata = (OAIRecordMetadata) metadataObject;
+		FieldExpressionTrace trace = metadataObject instanceof FieldExpressionTrace preview ? preview : null;
+        OAIRecordMetadata metadata = trace == null ? (OAIRecordMetadata) metadataObject : trace.metadata;
+
+        if (compiled != null) {
+            var comparison = compiled.comparisons().get(literal);
+            return evaluateField(metadata, comparison.field(), comparison::matches, literal, trace);
+        }
 
 		Matcher matcher = PATTERN.matcher(literal);
 
@@ -119,55 +136,54 @@ public class FieldExpressionEvaluator extends AbstractEvaluator<Boolean> {
 			return false;
 		}
 
-		List<String> occurrences = metadata.getFieldOcurrences(matcher.group(1));
-		if (occurrences.isEmpty()) {
-			// An absent field contributes a diagnostic and never attempts to compile its regex.
-			evaluationResults.add(ContentValidatorResult.diagnostic(false, ValidationDiagnostic.NO_OCCURRENCES));
-			return quantifier.matchesExpressionOperand(0, 0);
-		}
+        String expected = matcher.group(3);
+        return evaluateField(metadata, matcher.group(1), () -> "==".equals(matcher.group(2))
+                ? expected::equals : Pattern.compile(expected).asMatchPredicate(), literal, null);
+    }
 
-		String expected = matcher.group(3);
-		Predicate<String> matches = "==".equals(matcher.group(2))
-				? expected::equals : Pattern.compile(expected).asMatchPredicate();
-		int matchCount = 0;
-		for (String value : occurrences) {
-			if (matches.test(value)) {
-				matchCount++;
-			}
-		}
-		return quantifier.matchesExpressionOperand(matchCount, occurrences.size());
-	}
+    private boolean evaluateField(OAIRecordMetadata metadata, String field, Supplier<Predicate<String>> predicate,
+            String literal, FieldExpressionTrace trace) {
+        List<String> occurrences = metadata.getFieldOcurrences(field);
+        int offset = evaluationResults.size();
+        int matchCount = 0;
+        if (occurrences.isEmpty()) {
+            if (trace == null) {
+                evaluationResults.add(ContentValidatorResult.diagnostic(false, ValidationDiagnostic.NO_OCCURRENCES));
+            }
+        } else {
+            Predicate<String> matches = predicate.get();
+            for (String value : occurrences) {
+                boolean matched = matches.test(value);
+                if (matched) matchCount++;
+                if (trace != null) evaluationResults.add(new ContentValidatorResult(matched, value));
+            }
+        }
+        boolean valid = quantifier.matchesExpressionOperand(matchCount, occurrences.size());
+        if (trace != null) {
+            trace.comparison(literal, valid, new EvaluationStep.Values(offset, occurrences.size(), matchCount, quantifier));
+        }
+        return valid;
+    }
 
-	@Override
-	protected Boolean evaluate(Operator operator, Iterator<Boolean> operands, Object metadataObject) {
-		if (operator == NEGATE) {
-			return !operands.next();
-		} else if (operator == OR) {
-			Boolean o1 = operands.next();
-			Boolean o2 = operands.next();
-			return o1 || o2;
-		} else if (operator == AND) {
-			Boolean o1 = operands.next();
-			Boolean o2 = operands.next();
-			return o1 && o2;
-		} else {
-			return super.evaluate(operator, operands, metadataObject);
-		}
-	}
+    @Override
+    protected Boolean evaluate(Operator operator, Iterator<Boolean> operands, Object context) {
+        boolean valid;
+        if (operator == NEGATE) {
+            valid = !operands.next();
+        } else {
+            boolean left = operands.next();
+            boolean right = operands.next();
+            valid = operator == AND ? left && right : left || right;
+        }
+        if (context instanceof FieldExpressionTrace trace) {
+            trace.operator(operator.getSymbol(), operator.getOperandCount(), valid);
+        }
+        return valid;
+    }
 
 	@Override
 	protected Iterator<String> tokenize(String expression) {
-	
-		 List<String> tokens = new ArrayList<String>();
-		 Matcher m = TOKENIZER_PATTERN.matcher(expression);   // get a matcher object
-
-	      while(m.find()) {
-	         String token = expression.substring(m.start(), m.end() );
-	         tokens.add(token);
-	         ///System.out.println(token);
-	      }
-		
-		return tokens.iterator();
-	}
-
+        if (compiled != null) return compiled.tokens().iterator();
+        return TOKENIZER_PATTERN.matcher(expression).results().map(java.util.regex.MatchResult::group).iterator();
+    }
 }

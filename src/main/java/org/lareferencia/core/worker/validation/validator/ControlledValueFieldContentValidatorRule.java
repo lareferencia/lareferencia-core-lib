@@ -49,9 +49,15 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 @ValidatorRuleMeta(
         category = "vocabularies",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí el campo de idioma y cargá la lista de códigos admitidos en el perfil."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Select the language field and enter the list of codes accepted by the profile."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha o campo de idioma e introduza a lista de códigos aceites pelo perfil.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Elegí un campo XOAI e ingresá los términos aceptados. La comparación es exacta y distingue mayúsculas y minúsculas. El cuantificador determina cuántos valores del campo deben pertenecer a la lista.",
+                    example = "Si dc.language.iso admite pt y en, un registro con pt y spa cumple «Uno o más» y falla con «Todos»."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose an XOAI field and enter the accepted terms. Matching is exact and case-sensitive. The quantifier determines how many values of the field must belong to the list.",
+                    example = "If dc.language.iso allows pt and en, a record containing pt and spa passes “One or more” and fails “All”."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Escolha um campo XOAI e introduza os termos aceites. A comparação é exata e distingue maiúsculas de minúsculas. O quantificador determina quantos valores do campo devem pertencer à lista.",
+                    example = "Se dc.language.iso admitir pt e en, um registo com pt e spa cumpre «Uma ou mais» e falha com «Todas».")
         })
 public class ControlledValueFieldContentValidatorRule extends AbstractValidatorFieldContentRule {
 

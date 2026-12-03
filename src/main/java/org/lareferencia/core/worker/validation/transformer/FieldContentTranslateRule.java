@@ -71,9 +71,15 @@ import java.util.TreeMap;
 @ValidatorRuleMeta(
         category = "mapping",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Mapeá, por ejemplo, el valor de idioma «español» a «spa» en el campo de destino."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "For example, map the language value “Spanish” to “spa” in the target field."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Por exemplo, mapeie o valor de idioma «espanhol» para «spa» no campo de destino.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Elegí el campo de origen y el de destino. Cargá los pares de búsqueda y sustitución, y decidí si buscás el valor completo o un prefijo. La opción de reemplazo permite retirar la ocurrencia de origen.",
+                    example = "En dc.language.iso, configurá la coincidencia exacta Español → spa y activá el reemplazo. El valor Español pasa a spa."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose the source and destination fields. Enter search and replacement pairs and choose between exact and prefix matching. The replacement option lets you remove the source occurrence.",
+                    example = "In dc.language.iso, configure the exact mapping Español → spa and enable replacement. The value Español becomes spa."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Escolha os campos de origem e de destino. Introduza os pares de pesquisa e substituição e escolha entre correspondência exata e por prefixo. A opção de substituição permite remover a ocorrência de origem.",
+                    example = "Em dc.language.iso, configure o par exato Español → spa e ative a substituição. O valor Español passa a spa.")
         })
 public class FieldContentTranslateRule extends AbstractTransformerRule {
 

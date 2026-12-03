@@ -14,9 +14,15 @@ import org.lareferencia.core.util.PathUtils;
 @ValidatorRuleMeta(
         category = "enrichment",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí el archivo SQLite publicado para la red y mapeá cada dato de enriquecimiento a su campo XOAI."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Select the SQLite file published for the network and map each enrichment to its XOAI field."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha o ficheiro SQLite publicado para a rede e mapeie cada dado de enriquecimento para o respetivo campo XOAI.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Seleccioná la edición SQLite de enriquecimientos publicada para la red. En cada correspondencia indicá el campo de origen, la propiedad que se leerá y el destino XOAI. Podés acotar por productor. Se buscan las filas del registro y de su versión original cosechada.",
+                    example = "Para importar una clasificación, asigná la propiedad value del origen dc.subject.ford al destino dc.subject.ford. Si la edición devuelve Engenharia y ese valor ya existe, se conserva sin duplicarlo."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Select the network’s published SQLite enrichment edition. For each mapping, set the source field, property to read and XOAI destination. You can restrict the mapping to a producer. Rows are looked up for the record and its original harvested version.",
+                    example = "To import a classification, map the value property of source dc.subject.ford to destination dc.subject.ford. If the edition returns Engenharia and that value is present, it is retained without duplication."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Selecione a edição SQLite de enriquecimentos publicada para a rede. Em cada correspondência, indique o campo de origem, a propriedade a ler e o destino XOAI. Pode limitar a pesquisa a um produtor. A regra procura os enriquecimentos associados à versão original do registo nessa colheita.",
+                    example = "Para importar uma classificação, associe a propriedade value da origem dc.subject.ford ao destino dc.subject.ford. Se a edição devolver Engenharia e o valor já existir, conserva-se sem duplicação.")
         })
 public class ImportEnrichments extends AbstractTransformerRule {
     private static final ObjectMapper JSON = new ObjectMapper();

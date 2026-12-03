@@ -44,9 +44,15 @@ import lombok.Setter;
 @ValidatorRuleMeta(
         category = "cleanup",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Configurá el campo y la lista de valores que se deben retirar de los registros."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose a field and list the values that should be removed from records."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha o campo e indique os valores a remover dos registos.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Indicá el campo XOAI y los valores que se deben retirar. La regla elimina cada ocurrencia cuyo valor coincide exactamente con un término de la lista. El resto de los valores del campo se conserva.",
+                    example = "Si la lista contiene N/A, en un campo con História, N/A y Arte se conservan História y Arte."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Enter the XOAI field and the values to remove. The rule removes each occurrence whose value exactly matches a listed term. The other values of the field are retained.",
+                    example = "If the list contains N/A, a field containing História, N/A and Arte retains História and Arte."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Indique o campo XOAI e os valores a retirar. A regra remove cada ocorrência cujo valor coincida exatamente com um termo da lista. Os restantes valores do campo são conservados.",
+                    example = "Se a lista contiver N/A, um campo com História, N/A e Arte conserva História e Arte.")
         })
 public class RemoveBlacklistOccrsRule extends AbstractTransformerRule {
 

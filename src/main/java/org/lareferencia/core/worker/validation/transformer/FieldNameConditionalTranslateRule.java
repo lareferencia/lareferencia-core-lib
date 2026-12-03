@@ -44,9 +44,15 @@ import org.w3c.dom.Node;
 @ValidatorRuleMeta(
         category = "mapping",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Seleccioná con XPath las ocurrencias que corresponde trasladar e indicá el campo XOAI de destino."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Use XPath to select occurrences to move and specify the target XOAI field."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Selecione com XPath as ocorrências a mover e indique o campo XOAI de destino.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Escribí una expresión XPath que seleccione los nodos de valor que querés mover e indicá el campo XOAI de destino. El filtro puede usar el contenido de cada nodo. Activá «procesar todas» si hay más de 101 coincidencias.",
+                    example = "Con //*[@name='subject']//*[@name='value'][.='Ciência'] y destino dc.subject.topic, únicamente las ocurrencias seleccionadas de Ciência pasan al destino."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Enter an XPath expression that selects the value nodes to move and specify the destination XOAI field. The filter can use each node’s content. Enable processing all occurrences if more than 101 nodes may match.",
+                    example = "With //*[@name='subject']//*[@name='value'][.='Ciência'] and destination dc.subject.topic, only the selected occurrences of Ciência move to the destination."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Escreva uma expressão XPath que selecione os nós de valor a mover e indique o campo XOAI de destino. O filtro pode usar o conteúdo de cada nó. Ative o processamento de todas as ocorrências se puder haver mais de 101 correspondências.",
+                    example = "Com //*[@name='subject']//*[@name='value'][.='Ciência'] e destino dc.subject.topic, apenas as ocorrências selecionadas de Ciência passam para o destino.")
         })
 public class FieldNameConditionalTranslateRule extends AbstractTransformerRule {
 

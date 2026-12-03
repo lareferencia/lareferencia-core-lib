@@ -51,9 +51,15 @@ import org.w3c.dom.Node;
 @ValidatorRuleMeta(
         category = "cleanup",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Indicá el campo y activá la eliminación de valores inválidos, duplicados o ambos. Para valores inválidos configurá el validador."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose a field and enable removal of invalid values, duplicates, or both. Configure the validator for invalid values."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha o campo e ative a remoção de valores inválidos, duplicados ou ambos. Configure o validador para os valores inválidos.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Elegí el campo y las operaciones de limpieza. Para retirar valores inválidos, configurá un validador de contenido. La eliminación de duplicados puede activarse por separado.",
+                    example = "Si los valores aceptados son «pt» y «en», activar ambas opciones reduce la secuencia «pt, xyz, pt» a una sola ocurrencia de «pt»."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose a field and the cleanup operations. Configure a content validator to remove invalid values. Duplicate removal can be enabled independently.",
+                    example = "With allowed values pt and en and both options enabled, the sequence pt, xyz, pt is reduced to one pt."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Escolha o campo e as operações de limpeza. Para retirar valores inválidos, configure um validador de conteúdo. A remoção de duplicados pode ser ativada separadamente.",
+                    example = "Se os valores aceites forem «pt» e «en», ativar ambas as opções reduz a sequência «pt, xyz, pt» a uma única ocorrência de «pt».")
         })
 public class FieldContentNormalizeRule extends AbstractTransformerRule {
 

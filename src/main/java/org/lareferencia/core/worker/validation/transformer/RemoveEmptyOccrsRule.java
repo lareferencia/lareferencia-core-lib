@@ -45,9 +45,15 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 @ValidatorRuleMeta(
         category = "cleanup",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí un campo XOAI para quitar sus ocurrencias vacías o compuestas solo por espacios."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose an XOAI field to remove occurrences that are empty or contain only whitespace."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha um campo XOAI para remover as ocorrências vazias ou que contêm apenas espaços.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Indicá el campo XOAI que debés limpiar. Se eliminan las ocurrencias vacías o compuestas solo por espacios. Los valores con texto se conservan.",
+                    example = "Si dc.subject.none contiene un espacio en blanco y luego Arte, queda una sola ocurrencia con Arte."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose the XOAI field to clean. Empty occurrences and occurrences containing only whitespace are removed. Values containing text are kept.",
+                    example = "If dc.subject.none contains a blank space followed by Arte, only the occurrence containing Arte remains."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Indique o campo XOAI a limpar. São eliminadas as ocorrências vazias ou compostas apenas por espaços. Os valores com texto são conservados.",
+                    example = "Se dc.subject.none contiver um espaço em branco seguido de Arte, permanece apenas a ocorrência com Arte.")
         })
 public class RemoveEmptyOccrsRule extends AbstractTransformerRule {
 

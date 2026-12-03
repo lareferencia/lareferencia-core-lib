@@ -46,9 +46,15 @@ import org.lareferencia.core.worker.validation.SchemaProperty;
 @ValidatorRuleMeta(
         category = "enrichment",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí si querés añadir el nombre del repositorio, el de la institución o su acrónimo y configurá sus campos de destino."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose whether to add the repository name, institution name or acronym, and configure the destination fields."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha se pretende adicionar o nome do repositório, o da instituição ou a sigla e configure os campos de destino.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Elegí si querés agregar el nombre del repositorio, los datos de la institución o ambos. Configurá los campos y prefijos para distinguir esos valores de otras fuentes. Los datos se toman de la red donde se cosechó el registro.",
+                    example = "Con un repositorio llamado Biblioteca Aberta, el prefijo reponame: y el destino dc.source.none, se agrega reponame:Biblioteca Aberta."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose whether to add the repository name, the institution details or both. Configure destination fields and prefixes so those values can be distinguished from other sources. The values come from the network where the record was harvested.",
+                    example = "With a repository named Biblioteca Aberta, prefix reponame: and destination dc.source.none, the rule adds reponame:Biblioteca Aberta."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Escolha se pretende acrescentar o nome do repositório, os dados da instituição ou ambos. Configure os campos e os prefixos para distinguir estes valores de outras fontes. Os dados provêm da rede onde o registo foi colhido.",
+                    example = "Com um repositório chamado Biblioteca Aberta, o prefixo reponame: e o destino dc.source.none, é acrescentado reponame:Biblioteca Aberta.")
         })
 public class AddRepoNameRule extends AbstractTransformerRule {
 

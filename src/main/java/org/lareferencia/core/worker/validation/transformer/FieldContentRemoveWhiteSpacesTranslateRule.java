@@ -47,9 +47,15 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 @ValidatorRuleMeta(
         category = "cleanup",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí un campo de identificadores para eliminar los espacios de cada valor, incluidos los internos."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose an identifier field to strip whitespace from each value, including internal spaces."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha um campo de identificadores para eliminar os espaços de cada valor, incluindo os espaços internos.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Indicá el campo XOAI que contiene valores con espacios indeseados. La regla quita los espacios internos y los de los extremos. Es útil para identificadores que se escriben sin espacios.",
+                    example = "En dc.identifier.isbn, «978 1 234» pasa a «9781234»."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose the XOAI field containing unwanted whitespace. Whitespace is removed both inside each value and at its ends. Use this for identifiers that should contain no spaces.",
+                    example = "In dc.identifier.isbn, “978 1 234” becomes “9781234”."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Indique o campo XOAI que contém espaços indesejados. A regra remove os espaços no início, no fim e no interior de cada valor. Use-a em identificadores que se escrevem sem espaços.",
+                    example = "Em dc.identifier.isbn, «978 1 234» passa a «9781234».")
         })
 public class FieldContentRemoveWhiteSpacesTranslateRule extends AbstractTransformerRule {
 

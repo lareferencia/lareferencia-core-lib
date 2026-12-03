@@ -18,9 +18,15 @@ import org.w3c.dom.Node;
         category = "cleanup",
         xoaiExample = "dc.date.available",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Seleccioná las fechas de disponibilidad con XPath. Se conserva la primera de la selección en orden documental y se eliminan las siguientes."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Select availability dates with XPath. The first selected date in document order is kept and subsequent matches are removed."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Selecione as datas de disponibilidade com XPath. A primeira data selecionada na ordem do documento é mantida e as seguintes são removidas.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Usá XPath para definir el conjunto de elementos de valor. La regla conserva el primero en orden de documento y retira todos los demás de esa selección. El orden del XML determina qué valor se conserva.",
+                    example = "Generá el XPath desde dc.date.available. Si aparecen 2023 y después 2021, se conserva 2023. Las fechas en dc.date.issued quedan fuera del selector."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Use XPath to define the set of value elements. The rule keeps the first in document order and removes all other elements in that selection. XML order determines which value is kept.",
+                    example = "Generate the XPath from dc.date.available. If 2023 occurs before 2021, the rule keeps 2023. Dates in dc.date.issued are outside the selector."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Use XPath para definir o conjunto de elementos de valor. A regra conserva o primeiro na ordem do documento e remove os restantes dessa seleção. A ordem no XML determina o valor que permanece.",
+                    example = "Gere o XPath a partir de dc.date.available. Se 2023 aparecer antes de 2021, mantém-se 2023. As datas em dc.date.issued ficam fora do seletor.")
         })
 public final class RemoveAllButFirstOccurrencesRuleXPath extends AbstractTransformerRule implements XPathSelectedRule {
     @Getter @Setter @JsonUnwrapped

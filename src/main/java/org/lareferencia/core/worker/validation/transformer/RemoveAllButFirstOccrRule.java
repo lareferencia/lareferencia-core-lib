@@ -43,9 +43,15 @@ import lombok.Setter;
 @ValidatorRuleMeta(
         category = "cleanup",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Usá esta regla si el perfil admite un solo valor de un campo y querés conservar el primero en orden documental."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Use this when the profile accepts one value in a field and you want to keep the first in document order."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Use esta regra quando o perfil aceitar um único valor de um campo e quiser conservar o primeiro na ordem do documento.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Elegí un campo XOAI del que solo se publicará una ocurrencia. Se conserva la primera en orden de documento y se retiran las siguientes, incluso si contienen valores diferentes.",
+                    example = "En dc.date.available con 2021 y 2023 en ese orden, el resultado contiene únicamente 2021."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose an XOAI field for which only one occurrence should be published. The first in document order is kept and later occurrences are removed even if their values differ.",
+                    example = "For dc.date.available containing 2021 followed by 2023, only 2021 remains."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Escolha um campo XOAI do qual se pretende publicar apenas uma ocorrência. Conserva-se a primeira na ordem do documento e retiram-se as seguintes, mesmo com valores diferentes.",
+                    example = "Em dc.date.available com 2021 seguido de 2023, permanece apenas 2021.")
         })
 public class RemoveAllButFirstOccrRule extends AbstractTransformerRule {
 

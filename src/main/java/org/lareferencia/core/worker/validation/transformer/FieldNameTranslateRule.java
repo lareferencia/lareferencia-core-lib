@@ -43,9 +43,15 @@ import org.w3c.dom.Node;
 @ValidatorRuleMeta(
         category = "mapping",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí el campo XOAI de origen y el de destino para trasladar los valores."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose the source and target XOAI fields to move their values."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha o campo XOAI de origem e o de destino para mover os valores.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Indicá los campos XOAI de origen y destino. Cada valor procesado pasa al destino y su nodo original se elimina. Para campos con más de 101 ocurrencias, activá la opción de procesarlas todas.",
+                    example = "Con origen dc.creator.none y destino dc.contributor.author, «Ana Lima» pasa al campo de autor."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Set the source and destination XOAI fields. Each processed value moves to the destination and its source node is removed. Enable processing all occurrences for fields with more than 101 values.",
+                    example = "With source dc.creator.none and destination dc.contributor.author, “Ana Lima” moves to the author field."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Indique os campos XOAI de origem e destino. Cada valor processado passa para o destino e o nó de origem é removido. Para campos com mais de 101 ocorrências, ative a opção de as processar todas.",
+                    example = "Com origem dc.creator.none e destino dc.contributor.author, «Ana Lima» passa para o campo de autor.")
         })
 public class FieldNameTranslateRule extends AbstractTransformerRule {
 

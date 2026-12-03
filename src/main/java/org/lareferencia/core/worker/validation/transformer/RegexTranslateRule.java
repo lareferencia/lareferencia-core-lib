@@ -46,9 +46,15 @@ import org.w3c.dom.Node;
 @ValidatorRuleMeta(
         category = "mapping",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Indicá un patrón de búsqueda y el reemplazo para reescribir los valores del campo elegido."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose a search pattern and replacement to rewrite values from the selected field."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Indique o padrão de pesquisa e a substituição para reescrever os valores do campo escolhido.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Elegí el campo de origen, el de destino, la expresión regular y el reemplazo. En cada valor se sustituye la primera coincidencia. Podés usar grupos de captura y retirar el original al añadir el resultado.",
+                    example = "Para convertir doi:10.1234/abc en https://doi.org/10.1234/abc, buscá ^doi:(.+)$ y usá https://doi.org/$1 como reemplazo."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose the source, destination field, regular expression and replacement text. The first match in each value is replaced. Capture groups can be reused and the original can be removed when the result is added.",
+                    example = "To convert doi:10.1234/abc to https://doi.org/10.1234/abc, match ^doi:(.+)$ and replace with https://doi.org/$1."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Escolha a origem, o destino, a expressão regular e a substituição. É substituída a primeira correspondência em cada valor. Pode reutilizar grupos de captura e retirar o original ao acrescentar o resultado.",
+                    example = "Para converter doi:10.1234/abc em https://doi.org/10.1234/abc, procure ^doi:(.+)$ e substitua por https://doi.org/$1.")
         })
 public class RegexTranslateRule extends AbstractTransformerRule {
 

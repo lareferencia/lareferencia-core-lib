@@ -15,9 +15,15 @@ import org.lareferencia.core.worker.validation.xpath.XPathSelectedRule;
         category = "vocabularies",
         xoaiExample = "dc.language.*",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Seleccioná los códigos de idioma con XPath. Para exigir que cada código figure en la lista, cargá los valores admitidos y elegí el cuantificador «Todos»."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Select language codes with XPath. To require every code to be on the list, enter the allowed values and choose the “All” quantifier."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Selecione os códigos de idioma com XPath. Para exigir que cada código conste da lista, indique os valores permitidos e escolha o quantificador «Todas».")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Usá XPath para delimitar los valores que deben pertenecer al vocabulario. Ingresá los términos tal como aparecen en el XML. Con «Todos», cada valor seleccionado tiene que estar en la lista.",
+                    example = "Generá el selector desde dc.language.iso y admití es y pt. «es» está en la lista y «spa» queda fuera. Otros campos de idioma quedan fuera de la selección."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Use XPath to select the values that must belong to the vocabulary. Enter the terms as they appear in the XML. With “All”, each selected value must be in the list.",
+                    example = "Generate the selector from dc.language.iso and allow es and pt. “es” is in the list and “spa” is outside the vocabulary. Other language fields are outside this selection."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Use XPath para delimitar os valores que devem pertencer ao vocabulário. Introduza os termos tal como aparecem no XML. Com «Todas», cada valor selecionado tem de constar da lista.",
+                    example = "Gere o seletor a partir de dc.language.iso e admita es e pt. O código «es» consta da lista e «spa» fica de fora. Os restantes campos de idioma ficam fora da seleção.")
         })
 @JsonIgnoreProperties("fieldname")
 public final class ControlledValueValidatorRuleXPath extends ControlledValueFieldContentValidatorRule implements XPathSelectedRule {

@@ -46,9 +46,15 @@ import lombok.Setter;
 @ValidatorRuleMeta(
         category = "cleanup",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Ordená los términos por preferencia para elegir cuál conservar cuando el campo contiene varios del vocabulario."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Order terms by preference to choose which to keep when several vocabulary terms occur in a field."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Ordene os termos por preferência para escolher qual conservar quando o campo contém vários termos do vocabulário.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Ingresá los términos en orden de preferencia. Entre las ocurrencias del campo que pertenecen al vocabulario se conserva una del término mejor situado. Las ocurrencias ajenas al vocabulario se mantienen.",
+                    example = "Si la preferencia es doctoralThesis antes de thesis y el campo contiene thesis, Texto y doctoralThesis, se conservan Texto y doctoralThesis."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Enter the terms in preference order. Among field occurrences belonging to the vocabulary, the rule keeps one occurrence of the highest-ranked term present. Values outside the vocabulary are retained.",
+                    example = "If doctoralThesis ranks above thesis and the field contains thesis, Texto and doctoralThesis, the result retains Texto and doctoralThesis."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Introduza os termos por ordem de preferência. Entre as ocorrências do vocabulário conserva-se uma ocorrência do termo presente com maior prioridade. Os valores que não constam do vocabulário são conservados.",
+                    example = "Se doctoralThesis tiver prioridade sobre thesis e o campo contiver thesis, Texto e doctoralThesis, conservam-se Texto e doctoralThesis.")
         })
 public class RemoveDuplicateVocabularyOccrsRule extends AbstractTransformerRule {
 

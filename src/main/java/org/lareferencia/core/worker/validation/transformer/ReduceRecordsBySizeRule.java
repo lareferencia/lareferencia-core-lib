@@ -16,9 +16,15 @@ import org.lareferencia.core.worker.validation.ValidatorRuleMeta;
 @ValidatorRuleMeta(
         category = "cleanup",
         documentation = {
-            @ValidatorRuleMeta.Documentation(language = "es", example = "Definí el umbral en bytes UTF-8 y los campos que se retiran cuando el XML supera ese tamaño."),
-            @ValidatorRuleMeta.Documentation(language = "en", example = "Set a UTF-8 byte limit and list the fields to remove when the XML exceeds that size."),
-            @ValidatorRuleMeta.Documentation(language = "pt", example = "Defina o limite em bytes UTF-8 e os campos a remover quando o XML ultrapassa esse tamanho.")
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Definí un umbral positivo en bytes y la lista de campos XOAI que se pueden retirar. La regla mide el XML serializado en UTF-8 y retira los campos indicados solo cuando el tamaño supera el umbral.",
+                    example = "Con umbral 100000 y campo dc.description.abstract, un XML de 100001 bytes pierde sus resúmenes. Uno de exactamente 100000 los conserva."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Set a positive byte threshold and list the XOAI fields to remove. The rule measures the serialized XML in UTF-8 and removes the listed fields only when the size exceeds the threshold.",
+                    example = "With threshold 100000 and field dc.description.abstract, a 100001-byte XML document loses its abstracts. A document of exactly 100000 bytes retains them."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Defina um limite positivo em bytes e indique os campos XOAI que podem ser retirados. A regra mede o XML serializado em UTF-8 e retira os campos indicados apenas quando o tamanho ultrapassa o limite.",
+                    example = "Com limite 100000 e campo dc.description.abstract, um XML com 100001 bytes perde os resumos. Um documento com exatamente 100000 bytes conserva-os.")
         })
 public class ReduceRecordsBySizeRule extends AbstractTransformerRule {
     @SchemaProperty(order = 1)
