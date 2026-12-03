@@ -44,7 +44,13 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * @author LA Referencia Team
  * @see AbstractTransformerRule
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí un campo de identificadores para eliminar los espacios de cada valor, incluidos los internos."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose an identifier field to strip whitespace from each value, including internal spaces."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha um campo de identificadores para eliminar os espaços de cada valor, incluindo os espaços internos.")
+        })
 public class FieldContentRemoveWhiteSpacesTranslateRule extends AbstractTransformerRule {
 
     /**

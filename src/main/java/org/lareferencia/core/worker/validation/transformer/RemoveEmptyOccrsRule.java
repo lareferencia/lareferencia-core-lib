@@ -42,7 +42,13 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * Cleans up fields by eliminating nodes that contain only whitespace or are
  * empty.
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí un campo XOAI para quitar sus ocurrencias vacías o compuestas solo por espacios."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose an XOAI field to remove occurrences that are empty or contain only whitespace."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha um campo XOAI para remover as ocorrências vazias ou que contêm apenas espaços.")
+        })
 public class RemoveEmptyOccrsRule extends AbstractTransformerRule {
 
 	/**

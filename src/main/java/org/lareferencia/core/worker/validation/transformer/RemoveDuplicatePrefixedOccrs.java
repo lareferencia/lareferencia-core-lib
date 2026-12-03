@@ -38,7 +38,13 @@ import org.lareferencia.core.worker.validation.SchemaProperty;
  * Useful for cleaning repository names and other prefixed values that may
  * appear multiple times.
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Indicá el campo de procedencia y el prefijo, por ejemplo instname:, para conservar una sola ocurrencia con ese prefijo."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Set the provenance field and prefix, for example instname:, to keep one occurrence with that prefix."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Indique o campo de proveniência e o prefixo, por exemplo instname:, para conservar uma única ocorrência com esse prefixo.")
+        })
 public class RemoveDuplicatePrefixedOccrs extends AbstractTransformerRule {
 
 	/**

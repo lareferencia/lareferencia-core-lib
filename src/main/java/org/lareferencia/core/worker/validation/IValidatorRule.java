@@ -33,7 +33,7 @@ import org.lareferencia.core.metadata.OAIRecordMetadata;
  * @author LA Referencia Team
  * @see AbstractValidatorRule
  */
-public interface IValidatorRule {
+public interface IValidatorRule extends RuleConfigurationCheck {
 
 	/**
 	 * Validates the given metadata record.

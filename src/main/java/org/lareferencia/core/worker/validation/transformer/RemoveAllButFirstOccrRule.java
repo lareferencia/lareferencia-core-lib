@@ -40,7 +40,13 @@ import lombok.Setter;
  * one.
  * Useful for ensuring single-valued fields when duplicates exist.
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Usá esta regla si el perfil admite un solo valor de un campo y querés conservar el primero en orden documental."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Use this when the profile accepts one value in a field and you want to keep the first in document order."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Use esta regra quando o perfil aceitar um único valor de um campo e quiser conservar o primeiro na ordem do documento.")
+        })
 public class RemoveAllButFirstOccrRule extends AbstractTransformerRule {
 
 	/**

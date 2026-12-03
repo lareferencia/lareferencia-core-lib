@@ -47,7 +47,13 @@ import lombok.Setter;
 @Getter
 @Setter
 @JsonTypeInfo(use = JsonTypeInfo.Id.CLASS, include = As.PROPERTY, property = "@class")
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "conditions",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Combiná comprobaciones de tipo y derechos con AND u OR en la expresión de campos."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Combine type and rights checks using AND or OR in the field expression."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Combine verificações de tipo e direitos com AND ou OR na expressão de campos.")
+        })
 public class FieldExpressionValidatorRule extends AbstractValidatorRule {
 
 	private static Logger logger = LogManager.getLogger(FieldExpressionValidatorRule.class);

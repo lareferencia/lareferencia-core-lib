@@ -7,10 +7,10 @@ import org.lareferencia.core.worker.validation.ValidatorRuleResult;
 import org.w3c.dom.Node;
 
 /** Apply the existing per-value check and quantifier to a selection of value elements. */
-final class XPathContentValidation {
+public final class XPathContentValidation {
     private XPathContentValidation() {}
 
-    static ValidatorRuleResult evaluate(AbstractValidatorFieldContentRule rule, List<Node> nodes) {
+    public static ValidatorRuleResult evaluate(AbstractValidatorFieldContentRule rule, List<Node> nodes) {
         var results = new ArrayList<ContentValidatorResult>();
         int validCount = 0;
         for (Node node : nodes) {

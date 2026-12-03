@@ -13,7 +13,14 @@ import org.lareferencia.core.worker.validation.xpath.XPathOccurrenceSelector;
 import org.lareferencia.core.worker.validation.xpath.XPathSelectedRule;
 import org.w3c.dom.Node;
 
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        xoaiExample = "dc.description.*",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Seleccioná los elementos de valor con XPath, incluidos los vacíos. La regla elimina los que carecen de contenido o solo tienen espacios."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Select the value elements with XPath, including empty elements. The rule removes empty and whitespace-only values."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Selecione os elementos de valor com XPath, incluindo os vazios. A regra remove os que estão vazios ou contêm apenas espaços.")
+        })
 public final class RemoveEmptyOccurrencesRuleXPath extends AbstractTransformerRule implements XPathSelectedRule {
     @Getter @Setter @JsonUnwrapped
     private XPathOccurrenceSelector selector = new XPathOccurrenceSelector();

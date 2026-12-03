@@ -46,7 +46,13 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  */
 @Getter
 @Setter
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "vocabularies",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí el campo de idioma y cargá la lista de códigos admitidos en el perfil."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Select the language field and enter the list of codes accepted by the profile."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha o campo de idioma e introduza a lista de códigos aceites pelo perfil.")
+        })
 public class ControlledValueFieldContentValidatorRule extends AbstractValidatorFieldContentRule {
 
 	private static final int MAX_EXPECTED_LENGTH = 100;

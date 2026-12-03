@@ -41,7 +41,13 @@ import lombok.Setter;
  * Transformer rule that reduces heavy records by removing specified fields.
  * Useful for handling oversized metadata records that exceed processing limits.
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Indicá los campos que querés retirar de todos los registros del perfil, independientemente de su tamaño."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "List fields to remove from every record in the profile, regardless of record size."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Indique os campos a remover de todos os registos do perfil, independentemente do tamanho.")
+        })
 public class ReduceHeavyRecords extends AbstractTransformerRule {
 
 	/**

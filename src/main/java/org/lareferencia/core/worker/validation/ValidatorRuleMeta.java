@@ -33,6 +33,21 @@ import java.lang.annotation.Target;
 @Target(ElementType.TYPE)
 public @interface ValidatorRuleMeta {
 
+    String category() default "other";
+    String xoaiExample() default "";
+    boolean xpathAssertion() default false;
+    String fixedQuantifier() default "";
+    Documentation[] documentation() default {};
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target({})
+    @interface Documentation {
+        String language();
+        String name() default "";
+        String help() default "";
+        String example() default "";
+    }
+
     /**
      * @deprecated Visible texts are resolved from the installation message bundles
      *             using the rule class name. This marker remains for discovery.

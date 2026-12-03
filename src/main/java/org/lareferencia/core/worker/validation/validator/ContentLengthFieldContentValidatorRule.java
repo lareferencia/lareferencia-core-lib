@@ -42,7 +42,13 @@ import lombok.Setter;
  */
 @Getter
 @Setter
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "values",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí un campo XOAI de título y definí la longitud mínima y máxima que aceptás."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose an XOAI title field and set its accepted minimum and maximum lengths."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha um campo XOAI de título e defina os comprimentos mínimo e máximo aceites.")
+        })
 public class ContentLengthFieldContentValidatorRule extends AbstractValidatorFieldContentRule {
 
 	static int MAX_EXPECTED_LENGTH = 50;

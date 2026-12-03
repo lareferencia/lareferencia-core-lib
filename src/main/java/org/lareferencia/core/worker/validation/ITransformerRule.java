@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation;
 
+import java.nio.file.Path;
 import org.lareferencia.core.domain.IOAIRecord;
 import org.lareferencia.core.metadata.OAIRecordMetadata;
 import org.lareferencia.core.metadata.SnapshotMetadata;
@@ -35,7 +36,13 @@ import org.lareferencia.core.metadata.SnapshotMetadata;
  * @author LA Referencia Team
  * @see AbstractTransformerRule
  */
-public interface ITransformerRule {
+public interface ITransformerRule extends RuleConfigurationCheck {
+
+    /** Executes a draft once. Resource-backed rules can open an edition for the duration of this call. */
+    default void preview(Path store, SnapshotMetadata snapshot, IOAIRecord record, OAIRecordMetadata metadata) throws Exception {
+        transform(snapshot, record, metadata);
+    }
+
 
 	/**
 	 * Transforms the metadata of the given record.

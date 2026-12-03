@@ -36,7 +36,6 @@ import org.lareferencia.core.worker.validation.IValidator;
 import org.lareferencia.core.worker.validation.IValidatorRule;
 import org.lareferencia.core.worker.validation.RuleSerializer;
 import org.lareferencia.core.worker.validation.ValidationException;
-import org.lareferencia.core.worker.validation.validator.XPathValidatorRule;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -117,7 +116,7 @@ public class ValidationService {
 				rule.setRuleId(vrule.getId());
 				rule.setMandatory(vrule.getMandatory());
 				rule.setQuantifier(vrule.getQuantifier());
-				if (rule instanceof XPathValidatorRule xpath) xpath.validateConfiguration();
+				rule.validateConfiguration();
 	
 				validator.getRules().add(rule);
 			}

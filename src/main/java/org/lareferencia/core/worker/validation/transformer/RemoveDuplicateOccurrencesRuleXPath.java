@@ -13,7 +13,14 @@ import org.lareferencia.core.worker.validation.xpath.XPathOccurrenceSelector;
 import org.lareferencia.core.worker.validation.xpath.XPathSelectedRule;
 import org.w3c.dom.Node;
 
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        xoaiExample = "dc.identifier.doi.*",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Seleccioná con XPath únicamente los elementos de DOI para eliminar valores repetidos dentro de esa selección."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Use XPath to select only the DOI elements and remove repeated values within that selection."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Selecione com XPath apenas os elementos de DOI para remover valores repetidos nessa seleção.")
+        })
 public final class RemoveDuplicateOccurrencesRuleXPath extends AbstractTransformerRule implements XPathSelectedRule {
     @Getter @Setter @JsonUnwrapped
     private XPathOccurrenceSelector selector = new XPathOccurrenceSelector();

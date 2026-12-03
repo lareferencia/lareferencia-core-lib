@@ -40,7 +40,13 @@ import org.w3c.dom.Node;
  * 
  * @author LA Referencia Team
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "mapping",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí el campo XOAI de origen y el de destino para trasladar los valores."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose the source and target XOAI fields to move their values."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha o campo XOAI de origem e o de destino para mover os valores.")
+        })
 public class FieldNameTranslateRule extends AbstractTransformerRule {
 
 	private static final int LEGACY_OCCURRENCE_LIMIT = 101;
@@ -48,7 +54,7 @@ public class FieldNameTranslateRule extends AbstractTransformerRule {
     @Getter
     @Setter
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-    @SchemaProperty(defaultValue = "false", order = 3)
+    @SchemaProperty(defaultValue = "false", omitDefaultOnWrite = true, order = 3)
     private boolean processAllOccurrences;
 
 	@Setter

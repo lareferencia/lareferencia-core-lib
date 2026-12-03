@@ -43,7 +43,13 @@ import org.w3c.dom.Node;
  * Can copy translated content to a target field and optionally remove matching
  * occurrences from the source.
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "mapping",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Indicá un patrón de búsqueda y el reemplazo para reescribir los valores del campo elegido."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose a search pattern and replacement to rewrite values from the selected field."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Indique o padrão de pesquisa e a substituição para reescrever os valores do campo escolhido.")
+        })
 public class RegexTranslateRule extends AbstractTransformerRule {
 
 	/**

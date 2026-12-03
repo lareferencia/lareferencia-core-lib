@@ -48,7 +48,13 @@ import org.w3c.dom.Node;
  */
 @Getter
 @Setter
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Indicá el campo y activá la eliminación de valores inválidos, duplicados o ambos. Para valores inválidos configurá el validador."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose a field and enable removal of invalid values, duplicates, or both. Configure the validator for invalid values."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha o campo e ative a remoção de valores inválidos, duplicados ou ambos. Configure o validador para os valores inválidos.")
+        })
 public class FieldContentNormalizeRule extends AbstractTransformerRule {
 
 	// Only bypass a lookup whose syntax is known to be valid. Other paths keep their diagnostics.

@@ -42,7 +42,13 @@ import java.util.Set;
  * 
  * @author LA Referencia Team
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "mapping",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Definí el patrón que reconoce el prefijo del identificador OAI y el texto que lo sustituye."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Set a pattern that matches the OAI identifier prefix and the text that replaces it."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Defina o padrão que identifica o prefixo do identificador OAI e o texto de substituição.")
+        })
 public class IdentifierRegexRule extends AbstractTransformerRule {
 
 	/**

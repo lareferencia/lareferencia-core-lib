@@ -43,7 +43,13 @@ import lombok.Setter;
  * Useful for normalizing controlled vocabulary fields that may contain repeated
  * values.
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Ordená los términos por preferencia para elegir cuál conservar cuando el campo contiene varios del vocabulario."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Order terms by preference to choose which to keep when several vocabulary terms occur in a field."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Ordene os termos por preferência para escolher qual conservar quando o campo contém vários termos do vocabulário.")
+        })
 public class RemoveDuplicateVocabularyOccrsRule extends AbstractTransformerRule {
 
 	/**

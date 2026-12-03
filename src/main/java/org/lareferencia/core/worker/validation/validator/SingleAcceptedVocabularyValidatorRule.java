@@ -46,7 +46,14 @@ import org.lareferencia.core.worker.validation.ValidatorRuleResult;
  * The inherited quantifier does not change this fixed cardinality policy.
  */
 @Getter
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "vocabularies",
+        fixedQuantifier = "ONE_ONLY",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Cargá el vocabulario de tipos y marcá los términos aceptados. La regla exige una única ocurrencia del vocabulario, incluso si hay dos valores idénticos."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Load the type vocabulary and mark its accepted terms. The rule requires a single vocabulary occurrence, even when two values are identical."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Carregue o vocabulário de tipos e marque os termos aceites. A regra exige uma única ocorrência do vocabulário, mesmo quando dois valores são idênticos.")
+        })
 public class SingleAcceptedVocabularyValidatorRule extends AbstractValidatorRule {
     private static final int MAX_RESULT_TEXT_LENGTH = 255;
 

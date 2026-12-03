@@ -51,7 +51,13 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * @author LA Referencia Team
  * @see AbstractTransformerRule
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "enrichment",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Definí una condición sobre los metadatos y el valor que se añade cuando se cumple."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Set a metadata condition and the value to add when it is satisfied."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Defina uma condição sobre os metadados e o valor a adicionar quando for satisfeita.")
+        })
 public class FieldContentConditionalAddOccrRule extends AbstractTransformerRule {
 
 	/** Expression evaluator for conditional logic. */

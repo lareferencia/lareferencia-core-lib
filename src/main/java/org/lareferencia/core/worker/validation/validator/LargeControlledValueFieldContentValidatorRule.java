@@ -41,7 +41,13 @@ import java.util.Set;
  * storage.
  */
 @JsonIgnoreProperties({ "controlledValues" })
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "vocabularies",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Usá el campo de materia y un vocabulario CSV cuando la lista de términos sea extensa."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Use a subject field and a CSV vocabulary for a large list of terms."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Use um campo de assunto e um vocabulário CSV quando a lista de termos for extensa.")
+        })
 public class LargeControlledValueFieldContentValidatorRule extends ControlledValueFieldContentValidatorRule {
 
 	private static Logger logger = LogManager.getLogger(LargeControlledValueFieldContentValidatorRule.class);

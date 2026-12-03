@@ -68,7 +68,13 @@ import java.util.TreeMap;
  * @see AbstractTransformerRule
  * @see Translation
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "mapping",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Mapeá, por ejemplo, el valor de idioma «español» a «spa» en el campo de destino."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "For example, map the language value “Spanish” to “spa” in the target field."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Por exemplo, mapeie o valor de idioma «espanhol» para «spa» no campo de destino.")
+        })
 public class FieldContentTranslateRule extends AbstractTransformerRule {
 
 	private static Logger logger = LogManager.getLogger(FieldContentTranslateRule.class);

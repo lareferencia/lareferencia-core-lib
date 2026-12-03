@@ -43,7 +43,13 @@ import org.lareferencia.core.worker.validation.SchemaProperty;
  * @author LA Referencia Team
  * @see AbstractTransformerRule
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "enrichment",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Indicá el campo de destino y un valor fijo, por ejemplo un código de idioma que corresponda a todos los registros del perfil."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Set a target field and fixed value, such as a language code shared by every record in the profile."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Indique o campo de destino e um valor fixo, como um código de idioma comum a todos os registos do perfil.")
+        })
 public class FieldAddRule extends AbstractTransformerRule {
 
 	@Setter

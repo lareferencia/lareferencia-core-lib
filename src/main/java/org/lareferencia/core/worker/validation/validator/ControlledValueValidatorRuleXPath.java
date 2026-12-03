@@ -11,7 +11,14 @@ import org.lareferencia.core.worker.validation.xpath.XPathOccurrenceSelector;
 import org.lareferencia.core.worker.validation.xpath.XPathSelectedRule;
 
 /** Apply the configured vocabulary and quantifier to the selected values. */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "vocabularies",
+        xoaiExample = "dc.language.*",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Seleccioná los códigos de idioma con XPath. Para exigir que cada código figure en la lista, cargá los valores admitidos y elegí el cuantificador «Todos»."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Select language codes with XPath. To require every code to be on the list, enter the allowed values and choose the “All” quantifier."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Selecione os códigos de idioma com XPath. Para exigir que cada código conste da lista, indique os valores permitidos e escolha o quantificador «Todas».")
+        })
 @JsonIgnoreProperties("fieldname")
 public final class ControlledValueValidatorRuleXPath extends ControlledValueFieldContentValidatorRule implements XPathSelectedRule {
     @Getter @Setter @JsonUnwrapped

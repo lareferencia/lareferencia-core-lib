@@ -41,7 +41,13 @@ import lombok.Setter;
  * in a blacklist.
  * Used to filter out unwanted values from metadata fields.
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Configurá el campo y la lista de valores que se deben retirar de los registros."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose a field and list the values that should be removed from records."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha o campo e indique os valores a remover dos registos.")
+        })
 public class RemoveBlacklistOccrsRule extends AbstractTransformerRule {
 
 	/**

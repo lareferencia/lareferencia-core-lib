@@ -36,7 +36,13 @@ import java.net.UnknownHostException;
  * Performs HTTP HEAD requests to verify URL availability, following redirects
  * automatically.
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "values",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Seleccioná el campo que contiene enlaces al recurso para comprobar si las URL responden."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose the field containing resource links to check whether the URLs respond."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha o campo que contém ligações ao recurso para verificar se os URL respondem.")
+        })
 public class URLExistFieldValidatorRule extends AbstractValidatorFieldContentRule {
 
 	/**

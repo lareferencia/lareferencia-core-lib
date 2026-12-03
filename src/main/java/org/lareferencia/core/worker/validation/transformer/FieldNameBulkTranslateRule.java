@@ -44,7 +44,13 @@ import org.w3c.dom.Node;
  * 
  * @author LA Referencia Team
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "mapping",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Cargá un par de campos de origen y destino por cada cambio de nombre que quieras aplicar."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Enter a source and target field pair for each field rename to apply."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Introduza um par de campos de origem e destino para cada alteração de nome a aplicar.")
+        })
 public class FieldNameBulkTranslateRule extends AbstractTransformerRule {
 
 	@Getter

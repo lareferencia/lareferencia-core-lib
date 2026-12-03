@@ -38,6 +38,8 @@ public class RuleSchemaDefinition {
      * Display name for the rule.
      */
     private String name;
+    private RuleCapabilities capabilities;
+    private RuleGuide guide;
 
     /**
      * Fully qualified class name of the rule.

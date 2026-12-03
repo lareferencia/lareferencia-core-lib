@@ -23,12 +23,19 @@ import org.lareferencia.core.worker.validation.xpath.XPathRuleException;
 import lombok.Getter;
 
 /** A record-level boolean assertion or node selection with an optional applicability condition. */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "conditions",
+        xpathAssertion = true,
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Para exigir autor en los libros, usá «Aplicar cuando» para identificar libros y la expresión principal para buscar autores."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "To require an author for books, use the applicability condition to identify books and the main expression to find authors."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Para exigir autor nos livros, use a condição de aplicabilidade para identificar livros e a expressão principal para procurar autores.")
+        })
 public final class XPathValidatorRule extends AbstractValidatorRule {
     @Getter @SchemaProperty(uiType = "textarea", order = 1)
     private String applyWhen;
 
-    @Getter @SchemaProperty(choices = {"BOOLEAN", "NODE_COUNT"}, defaultValue = "BOOLEAN", order = 2)
+    @Getter @SchemaProperty(choices = {"BOOLEAN", "NODE_COUNT"}, defaultValue = "BOOLEAN", initialValue = "NODE_COUNT", order = 2)
     private String mode = "BOOLEAN";
 
     @Getter @SchemaProperty(uiType = "textarea", required = true, order = 3)
@@ -50,6 +57,7 @@ public final class XPathValidatorRule extends AbstractValidatorRule {
     }
 
     /** Used by profile writes, import, and preview before the rule is used on any record. */
+    @Override
     public synchronized void validateConfiguration() {
         boolean countNodes = "NODE_COUNT".equals(mode);
         if (!countNodes && !"BOOLEAN".equals(mode)) {

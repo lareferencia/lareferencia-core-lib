@@ -52,7 +52,13 @@ import lombok.Setter;
  * @author LA Referencia Team
  * @see AbstractTransformerRule
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí un campo XOAI de identificadores. Si el mismo valor aparece varias veces, se conserva su primera aparición."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose an XOAI identifier field. When the same value occurs several times, its first occurrence is kept."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha um campo XOAI de identificadores. Se o mesmo valor aparecer várias vezes, conserva-se a primeira ocorrência.")
+        })
 public class RemoveDuplicateOccrsRule extends AbstractTransformerRule {
 
 	/**

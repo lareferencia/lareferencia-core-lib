@@ -44,7 +44,13 @@ import lombok.Setter;
  * on configuration.
  */
 @JsonTypeInfo(use = JsonTypeInfo.Id.CLASS, include = As.PROPERTY, property = "@class")
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "conditions",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Seleccioná los nodos de título con XPath y elegí el cuantificador «Al menos uno»."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Select title nodes with XPath and choose the “at least one” quantifier."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Selecione os nós de título com XPath e escolha o quantificador «Pelo menos um».")
+        })
 public class NodeOccursConditionalValidatorRule extends AbstractValidatorRule {
 
     private static Logger logger = LogManager.getLogger(NodeOccursConditionalValidatorRule.class);

@@ -13,7 +13,13 @@ import org.lareferencia.core.worker.validation.SchemaProperty;
 import org.lareferencia.core.worker.validation.ValidatorRuleMeta;
 
 @Getter
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Definí el umbral en bytes UTF-8 y los campos que se retiran cuando el XML supera ese tamaño."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Set a UTF-8 byte limit and list the fields to remove when the XML exceeds that size."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Defina o limite em bytes UTF-8 e os campos a remover quando o XML ultrapassa esse tamanho.")
+        })
 public class ReduceRecordsBySizeRule extends AbstractTransformerRule {
     @SchemaProperty(order = 1)
     private final long maxRecordSizeBytes;

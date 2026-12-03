@@ -50,7 +50,13 @@ import lombok.Setter;
  * @author LA Referencia Team
  * @see AbstractTransformerRule
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "mapping",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Ordená los pares de búsqueda y reemplazo de mayor a menor prioridad y elegí el campo de destino."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Order search and replacement pairs by priority and select the target field."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Ordene os pares de pesquisa e substituição por prioridade e escolha o campo de destino.")
+        })
 public class FieldContentPriorityTranslateRule extends AbstractTransformerRule {
 
 	private static Logger logger = LogManager.getLogger(FieldContentPriorityTranslateRule.class);

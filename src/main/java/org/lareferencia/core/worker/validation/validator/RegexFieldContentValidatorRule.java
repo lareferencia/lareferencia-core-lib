@@ -38,7 +38,13 @@ import lombok.ToString;
  * Checks if the content matches the specified regex pattern.
  */
 @ToString(exclude = { "pattern" })
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "values",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Para exigir un año de cuatro cifras, elegí el campo XOAI y usá el patrón [0-9]{4}."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "To require a four-digit year, choose the XOAI field and use the pattern [0-9]{4}."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Para exigir um ano de quatro dígitos, escolha o campo XOAI e use o padrão [0-9]{4}.")
+        })
 public class RegexFieldContentValidatorRule extends AbstractValidatorFieldContentRule {
 
 	private static final int MAX_EXPECTED_LENGTH = 100;

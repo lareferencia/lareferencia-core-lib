@@ -51,6 +51,9 @@ public @interface SchemaProperty {
      */
     String type() default "";
 
+    /** Localized field labels and help for self-contained extensions. */
+    ValidatorRuleMeta.Documentation[] documentation() default {};
+
     /**
      * UI widget type: textarea, select, etc.
      * If empty, uses default input.
@@ -62,6 +65,9 @@ public @interface SchemaProperty {
      */
     String defaultValue() default "";
 
+    /** Suggested value for a new draft when the persisted default must stay unchanged. */
+    String initialValue() default "";
+
     /**
      * Order in form display. Lower values appear first.
      */
@@ -69,6 +75,9 @@ public @interface SchemaProperty {
 
     /** Configured values of a string selector, in display order. */
     String[] choices() default {};
+
+    /** Older engine versions reject this property even when it carries its default. */
+    boolean omitDefaultOnWrite() default false;
 
     boolean required() default false;
 }

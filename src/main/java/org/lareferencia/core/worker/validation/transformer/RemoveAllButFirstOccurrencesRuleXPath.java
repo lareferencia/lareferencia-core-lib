@@ -14,7 +14,14 @@ import org.lareferencia.core.worker.validation.xpath.XPathSelectedRule;
 import org.w3c.dom.Node;
 
 /** Keep the first selected value in document order, across the entire selection. */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        xoaiExample = "dc.date.available",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Seleccioná las fechas de disponibilidad con XPath. Se conserva la primera de la selección en orden documental y se eliminan las siguientes."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Select availability dates with XPath. The first selected date in document order is kept and subsequent matches are removed."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Selecione as datas de disponibilidade com XPath. A primeira data selecionada na ordem do documento é mantida e as seguintes são removidas.")
+        })
 public final class RemoveAllButFirstOccurrencesRuleXPath extends AbstractTransformerRule implements XPathSelectedRule {
     @Getter @Setter @JsonUnwrapped
     private XPathOccurrenceSelector selector = new XPathOccurrenceSelector();

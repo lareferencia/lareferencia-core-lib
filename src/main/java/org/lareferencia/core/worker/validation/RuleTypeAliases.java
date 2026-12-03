@@ -1,6 +1,8 @@
 package org.lareferencia.core.worker.validation;
 
+import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.lareferencia.core.worker.validation.transformer.FieldContentNormalizeRule;
 import org.lareferencia.core.worker.validation.transformer.ImportEnrichments;
 import org.lareferencia.core.worker.validation.transformer.RemoveDuplicateOccurrencesRuleXPath;
@@ -22,9 +24,25 @@ public final class RuleTypeAliases {
             CURRENT + "validator.RegexContentValidatorRuleV5", RegexContentValidatorRuleXPath.class,
             CURRENT + "transformer.RemoveDuplicateOccurrencesRuleV5", RemoveDuplicateOccurrencesRuleXPath.class,
             CURRENT + "transformer.RemoveEmptyOccurrencesRuleV5", RemoveEmptyOccurrencesRuleXPath.class);
+    private static final Map<String, String> RENAMED_IDS = RENAMED_CLASSES.entrySet().stream().collect(Collectors.toUnmodifiableMap(
+            entry -> typeId(kind(entry.getValue()), entry.getKey()),
+            entry -> typeId(kind(entry.getValue()), entry.getValue().getName())));
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private RuleTypeAliases() {}
+
+    private static String kind(Class<?> type) {
+        return IValidatorRule.class.isAssignableFrom(type) ? "validator" : "transformer";
+    }
+
+    public static String typeId(String kind, String className) {
+        String simpleName = className.substring(className.lastIndexOf('.') + 1);
+        return kind + "--" + simpleName.replaceAll("([a-z])([A-Z])", "$1-$2").toLowerCase(Locale.ROOT);
+    }
+
+    public static String canonicalTypeId(String typeId) {
+        return typeId == null ? null : RENAMED_IDS.getOrDefault(typeId, typeId);
+    }
 
     public static String canonicalName(String name) {
         if (name == null) return null;

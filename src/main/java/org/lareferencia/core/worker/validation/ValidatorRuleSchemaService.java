@@ -22,6 +22,8 @@ package org.lareferencia.core.worker.validation;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Optional;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -191,9 +193,15 @@ public class ValidatorRuleSchemaService {
             RuleSchemaDefinition localized = new RuleSchemaDefinition();
             localized.setClassName(original.getClassName());
 
-            // Localize Name
+            var docs = documentation(meta.documentation(), locale);
+            localized.setCapabilities(RuleCapabilities.forRule(clazz, meta));
+            localized.setGuide(new RuleGuide(meta.category(), docs.map(ValidatorRuleMeta.Documentation::example).orElse(""),
+                    meta.xoaiExample()));
+
+            // Installation bundles can override documentation supplied by an extension.
             String nameKey = "rule." + clazz.getSimpleName() + ".name";
-            localized.setName(message(nameKey, fallbackLabel(clazz.getSimpleName()), locale));
+            localized.setName(message(nameKey, docs.map(ValidatorRuleMeta.Documentation::name).filter(name -> !name.isBlank())
+                    .orElseGet(() -> fallbackLabel(clazz.getSimpleName())), locale));
 
             // Re-collect fields to rebuild schema/form with localization
             List<FieldInfo> fields = collectAnnotatedFields(clazz);
@@ -202,7 +210,7 @@ public class ValidatorRuleSchemaService {
             localized.setSchema(buildJsonSchema(fields, locale));
 
             String helpKey = "rule." + clazz.getSimpleName() + ".help";
-            String helpText = message(helpKey, "", locale);
+            String helpText = message(helpKey, docs.map(ValidatorRuleMeta.Documentation::help).orElse(""), locale);
 
             localized.setForm(buildForm(fields, helpText, locale));
 
@@ -270,8 +278,11 @@ public class ValidatorRuleSchemaService {
                 String titleKey = "rule." + className + ".field." + fieldName + ".title";
                 String descKey = "rule." + className + ".field." + fieldName + ".description";
 
-                String title = locale == null ? fallbackLabel(fieldName) : message(titleKey, fallbackLabel(fieldName), locale);
-                String desc = locale == null ? "" : message(descKey, "", locale);
+                var docs = documentation(info.schemaProperty.documentation(), locale);
+                String defaultTitle = docs.map(ValidatorRuleMeta.Documentation::name).filter(name -> !name.isBlank())
+                        .orElseGet(() -> fallbackLabel(fieldName));
+                String title = locale == null ? defaultTitle : message(titleKey, defaultTitle, locale);
+                String desc = locale == null ? "" : message(descKey, docs.map(ValidatorRuleMeta.Documentation::help).orElse(""), locale);
 
                 prop.put("title", title);
                 if (!desc.isEmpty()) {
@@ -292,7 +303,11 @@ public class ValidatorRuleSchemaService {
                         && map.getRawType() == Map.class && map.getActualTypeArguments()[1] == String.class) {
                     prop.put("additionalProperties", Map.of("type", "string"));
                 }
+                if (!info.schemaProperty.initialValue().isEmpty()) {
+                    prop.put("x-initial-value", parseDefault(info.schemaProperty.initialValue(), type));
+                }
                 if (!info.schemaProperty.defaultValue().isEmpty()) {
+                    if (info.schemaProperty.omitDefaultOnWrite()) prop.put("x-omit-default-on-write", true);
                     prop.put("default", parseDefault(info.schemaProperty.defaultValue(), type));
                 }
             } else {
@@ -437,6 +452,12 @@ public class ValidatorRuleSchemaService {
             default:
                 return value;
         }
+    }
+
+    private static Optional<ValidatorRuleMeta.Documentation> documentation(ValidatorRuleMeta.Documentation[] entries, Locale locale) {
+        String language = locale == null ? "" : locale.getLanguage();
+        return Arrays.stream(entries).filter(entry -> entry.language().equals(language)).findFirst()
+                .or(() -> Arrays.stream(entries).filter(entry -> entry.language().equals("en")).findFirst());
     }
 
     private String message(String key, String fallback, Locale locale) {

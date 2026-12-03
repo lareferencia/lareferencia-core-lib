@@ -43,7 +43,13 @@ import org.lareferencia.core.worker.validation.SchemaProperty;
  * @author LA Referencia Team
  * @see AbstractTransformerRule
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "enrichment",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí si querés añadir el nombre del repositorio, el de la institución o su acrónimo y configurá sus campos de destino."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose whether to add the repository name, institution name or acronym, and configure the destination fields."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha se pretende adicionar o nome do repositório, o da instituição ou a sigla e configure os campos de destino.")
+        })
 public class AddRepoNameRule extends AbstractTransformerRule {
 
 	@Getter

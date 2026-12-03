@@ -57,7 +57,13 @@ import org.lareferencia.core.worker.validation.SchemaProperty;
  * @see AbstractTransformerRule
  * @see Network
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "enrichment",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Elegí los campos que recibirán los datos del repositorio de origen durante la transformación."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Choose the fields that will receive the source repository metadata during transformation."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Escolha os campos que receberão os dados do repositório de origem durante a transformação.")
+        })
 public class AddProvenanceMetadataRule extends AbstractTransformerRule {
 
 	@Getter

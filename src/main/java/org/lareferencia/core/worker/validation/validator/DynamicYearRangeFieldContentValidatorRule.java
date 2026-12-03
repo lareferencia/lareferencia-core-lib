@@ -46,7 +46,13 @@ import lombok.ToString;
  * @see AbstractValidatorFieldContentRule
  */
 @ToString(exclude = { "pattern" })
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "values",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Extraé el año de una fecha y fijá cuántos años hacia atrás o adelante se admiten."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Extract the year from a date and set how many years in the past or future are allowed."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Extraia o ano de uma data e defina quantos anos no passado ou no futuro são aceites.")
+        })
 public class DynamicYearRangeFieldContentValidatorRule extends AbstractValidatorFieldContentRule {
 
 	/**

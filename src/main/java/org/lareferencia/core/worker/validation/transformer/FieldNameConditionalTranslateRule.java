@@ -41,7 +41,13 @@ import org.w3c.dom.Node;
  * 
  * @author LA Referencia Team
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "mapping",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es", example = "Seleccioná con XPath las ocurrencias que corresponde trasladar e indicá el campo XOAI de destino."),
+            @ValidatorRuleMeta.Documentation(language = "en", example = "Use XPath to select occurrences to move and specify the target XOAI field."),
+            @ValidatorRuleMeta.Documentation(language = "pt", example = "Selecione com XPath as ocorrências a mover e indique o campo XOAI de destino.")
+        })
 public class FieldNameConditionalTranslateRule extends AbstractTransformerRule {
 
 	private static final int LEGACY_OCCURRENCE_LIMIT = 101;
@@ -49,7 +55,7 @@ public class FieldNameConditionalTranslateRule extends AbstractTransformerRule {
     @Getter
     @Setter
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-    @SchemaProperty(defaultValue = "false", order = 3)
+    @SchemaProperty(defaultValue = "false", omitDefaultOnWrite = true, order = 3)
     private boolean processAllOccurrences;
 
 	/**
