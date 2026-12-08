@@ -37,6 +37,10 @@ public @interface ValidatorRuleMeta {
     String xoaiExample() default "";
     boolean xpathAssertion() default false;
     String fixedQuantifier() default "";
+    /** Registered Admin template used to lay out the JSON Schema fields. */
+    String editorTemplate() default "";
+    /** Registered Admin source of contextual suggestions. */
+    String editorSuggestions() default "";
     Documentation[] documentation() default {};
 
     @Retention(RetentionPolicy.RUNTIME)

@@ -169,7 +169,7 @@ public class ValidatorRuleSchemaService {
         fields.sort(Comparator.comparingInt(f -> f.order));
 
         // Build schema (structure only, localization happens later)
-        definition.setSchema(buildJsonSchema(fields, null));
+        definition.setSchema(buildRuleJsonSchema(fields, meta, null));
 
         // Build form (structure only)
         definition.setForm(buildForm(fields, "", null));
@@ -207,7 +207,7 @@ public class ValidatorRuleSchemaService {
             List<FieldInfo> fields = collectAnnotatedFields(clazz);
             fields.sort(Comparator.comparingInt(f -> f.order));
 
-            localized.setSchema(buildJsonSchema(fields, locale));
+            localized.setSchema(buildRuleJsonSchema(fields, meta, locale));
 
             String helpKey = "rule." + clazz.getSimpleName() + ".help";
             String helpText = message(helpKey, docs.map(ValidatorRuleMeta.Documentation::help).orElse(""), locale);
@@ -254,6 +254,13 @@ public class ValidatorRuleSchemaService {
         }
 
         return fields;
+    }
+
+    private Map<String, Object> buildRuleJsonSchema(List<FieldInfo> fields, ValidatorRuleMeta meta, Locale locale) {
+        var schema = buildJsonSchema(fields, locale);
+        if (!meta.editorTemplate().isBlank()) schema.put("x-editor-template", meta.editorTemplate());
+        if (!meta.editorSuggestions().isBlank()) schema.put("x-editor-suggestions", meta.editorSuggestions());
+        return schema;
     }
 
     private Map<String, Object> buildJsonSchema(List<FieldInfo> fields, Locale locale) {

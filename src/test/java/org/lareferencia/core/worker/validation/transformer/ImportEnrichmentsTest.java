@@ -9,6 +9,10 @@ import java.nio.file.*;
 import java.sql.DriverManager;
 import java.util.List;
 import org.lareferencia.core.worker.validation.RuleSerializer;
+import org.lareferencia.core.worker.validation.ValidatorRuleSchemaService;
+import org.springframework.context.support.StaticMessageSource;
+import org.springframework.test.util.ReflectionTestUtils;
+import java.util.Locale;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ImportEnrichmentsTest {
@@ -20,6 +24,23 @@ class ImportEnrichmentsTest {
              "filename":"edition.sqlite","mappings":[{"producer":"ford","source":"dc.subject.area"}]}
             """);
         assertNull(rule);
+    }
+
+    @Test void publishesAnOptionalNumericConditionInTheFieldSchema() {
+        var schemas = new ValidatorRuleSchemaService();
+        ReflectionTestUtils.setField(schemas, "messageSource", new StaticMessageSource());
+        schemas.init();
+        var definition = schemas.getSchemaForClass(ImportEnrichments.class.getName(), Locale.ROOT);
+        assertNotNull(definition);
+        var schema = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(definition.getSchema());
+        assertEquals("enrichment-field-rows", schema.path("x-editor-template").asText());
+        assertEquals("enrichment-sqlite", schema.path("x-editor-suggestions").asText());
+        var field = schema.at("/properties/fields/items");
+        var condition = field.at("/properties/condition");
+        assertEquals("object", condition.path("type").asText());
+        assertEquals("number", condition.at("/properties/threshold/type").asText());
+        assertEquals("gte", condition.at("/properties/operator/oneOf/0/const").asText());
+        assertFalse(field.path("required").toString().contains("condition"));
     }
 
     @Test void comparesNumericThresholdInclusively() throws Exception {

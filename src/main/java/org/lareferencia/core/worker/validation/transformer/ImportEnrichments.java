@@ -13,6 +13,8 @@ import org.lareferencia.core.util.PathUtils;
 
 @ValidatorRuleMeta(
         category = "enrichment",
+        editorTemplate = "enrichment-field-rows",
+        editorSuggestions = "enrichment-sqlite",
         documentation = {
             @ValidatorRuleMeta.Documentation(language = "es",
                     usage = "Seleccioná la edición SQLite de enriquecimientos publicada para la red. En cada correspondencia indicá el productor, el campo publicado y la propiedad que se leerá. Podés indicar un destino XOAI. Se buscan las filas del registro y de su versión original cosechada.",
@@ -26,7 +28,7 @@ import org.lareferencia.core.util.PathUtils;
         })
 public class ImportEnrichments extends AbstractTransformerRule {
     private static final ObjectMapper JSON = new ObjectMapper().enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
-    @Getter @Setter @SchemaProperty(order = 1) private String filename;
+    @Getter @Setter @SchemaProperty(order = 1, required = true) private String filename;
     @Getter @Setter @SchemaProperty(order = 2, required = true) private List<EnrichmentField> fields = new ArrayList<>();
     private transient SQLiteEnrichmentEdition edition;
     private transient List<Decision> previewDecisions;
@@ -57,7 +59,7 @@ public class ImportEnrichments extends AbstractTransformerRule {
         @SchemaProperty(order = 2, required = true) private String source;
         @SchemaProperty(order = 3, defaultValue = "value") private String property;
         @SchemaProperty(order = 4) private String destination;
-        @SchemaProperty(order = 5) private Condition condition;
+        @SchemaProperty(order = 5, type = "object") private Condition condition;
         String target() { return blank(destination) ? source : destination; }
     }
 
