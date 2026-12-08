@@ -14,24 +14,26 @@ import static org.junit.jupiter.api.Assertions.*;
 class ImportEnrichmentsTest {
     @TempDir Path dir;
 
-    @Test void loadsPreviouslySavedRule() {
+    @Test void rejectsObsoleteConfiguration() {
         var rule = new RuleSerializer().deserializeTransformerFromJsonString("""
-            {"@class":"org.lareferencia.core.worker.validation.transformer.SQLiteEnrichmentRule",
-             "filename":"facetas.sqlite","mappings":[{"source":"dc.subject.ods"}]}
+            {"@class":"org.lareferencia.core.worker.validation.transformer.ImportEnrichments",
+             "filename":"edition.sqlite","mappings":[{"producer":"ford","source":"dc.subject.area"}]}
             """);
-        var legacy = assertInstanceOf(ImportEnrichments.class, rule);
-        assertEquals("facetas.sqlite", legacy.getFilename());
-        assertThrows(IllegalArgumentException.class, legacy::validateDraft);
-        legacy.getMappings().get(0).setProducer("  ");
-        assertThrows(IllegalArgumentException.class, legacy::validateDraft);
-        legacy.getMappings().get(0).setProducer("ods");
-        assertDoesNotThrow(legacy::validateDraft);
+        assertNull(rule);
+    }
+
+    @Test void comparesNumericThresholdInclusively() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var condition = new ImportEnrichments.Condition("probability", "gte", json.readTree("0.70"));
+        assertTrue(condition.matches(json.readTree("0.70")));
+        assertFalse(condition.matches(json.readTree("0.6999")));
+        assertFalse(condition.matches(json.readTree("null")));
     }
 
     @Test void rejectsPathsAndNonliteralDestinationsOnDeserialization() {
         String config = """
             {"@class":"org.lareferencia.core.worker.validation.transformer.ImportEnrichments",
-             "filename":"FILE","mappings":[{"source":"dc.subject.ods","destination":"DEST"}]}
+             "filename":"FILE","fields":[{"producer":"ods","source":"dc.subject.ods","destination":"DEST"}]}
             """;
         var serializer = new RuleSerializer();
         assertThrows(IllegalArgumentException.class, () -> serializer.deserializeTransformerFromJsonString(
@@ -48,16 +50,17 @@ class ImportEnrichmentsTest {
             for (String sql : new String(fixture.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split(";"))
                 if (!sql.isBlank()) statement.execute(sql);
         }
-        var value = new ImportEnrichments.EnrichmentMapping();
+        var value = new ImportEnrichments.EnrichmentField();
+        value.setProducer("rights");
         value.setSource("dc.rights.license_l2");
-        var country = new ImportEnrichments.EnrichmentMapping();
+        var country = new ImportEnrichments.EnrichmentField();
         country.setSource(value.getSource());
         country.setProperty("jurisdiction");
         country.setProducer("rights");
         country.setDestination("dc.rights.country");
         var rule = new ImportEnrichments();
         rule.setFilename("edition.sqlite");
-        rule.setMappings(List.of(value, country));
+        rule.setFields(List.of(value, country));
         rule.validateConfiguration();
         var record = new OAIRecord();
         record.setId("stored-id");
@@ -68,7 +71,7 @@ class ImportEnrichmentsTest {
         try (var edition = new SQLiteEnrichmentEdition(file, "PY")) {
             rule.bind(edition);
             assertTrue(rule.transform(null, record, xml));
-            assertEquals(List.of("existing","CC","X","BY"), xml.getFieldOcurrences(value.getSource()));
+            assertEquals(List.of("existing","CC","BY"), xml.getFieldOcurrences(value.getSource()));
             assertEquals(List.of("BR"), xml.getFieldOcurrences(country.getDestination()));
             assertFalse(rule.transform(null, record, xml));
             record.setOriginalMetadataHash("changed");

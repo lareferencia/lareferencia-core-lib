@@ -25,52 +25,54 @@ import org.lareferencia.core.util.PathUtils;
                     example = "Para importar uma classificação, associe a propriedade value da origem dc.subject.ford ao destino dc.subject.ford. Se a edição devolver Engenharia e o valor já existir, conserva-se sem duplicação.")
         })
 public class ImportEnrichments extends AbstractTransformerRule {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new ObjectMapper().enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     @Getter @Setter @SchemaProperty(order = 1) private String filename;
-    @Getter @Setter @SchemaProperty(order = 2) private List<EnrichmentMapping> mappings = new ArrayList<>();
-    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
-    @Getter @Setter @SchemaProperty(order = 3) private List<EnrichmentGroup> groups = new ArrayList<>();
+    @Getter @Setter @SchemaProperty(order = 2, required = true) private List<EnrichmentField> fields = new ArrayList<>();
     private transient SQLiteEnrichmentEdition edition;
+    private transient List<Decision> previewDecisions;
+    public List<Decision> previewDecisions() { return previewDecisions; }
+
+    public record Check(String property, String operator, JsonNode expected, JsonNode observed, boolean passed) {}
+    public record Decision(String anchor, List<String> destinations, List<Check> checks, String outcome) {}
+
+    public record Condition(@SchemaProperty(required = true) String property,
+                            @SchemaProperty(required = true, choices = {"gte", "eq"}) String operator,
+                            @SchemaProperty(type = "number", required = true) JsonNode threshold) {
+        void validate() {
+            if (blank(property) || !("gte".equals(operator) || "eq".equals(operator))
+                    || threshold == null || !threshold.isNumber())
+                throw new IllegalArgumentException("Expected a numeric field condition");
+        }
+
+        boolean matches(JsonNode observed) {
+            if (!observed.isNumber()) return false;
+            int order = observed.decimalValue().compareTo(threshold.decimalValue());
+            return "gte".equals(operator) ? order >= 0 : order == 0;
+        }
+    }
 
     @Getter @Setter
-    public static class EnrichmentMapping {
+    public static class EnrichmentField {
         @SchemaProperty(order = 1, required = true) private String producer;
         @SchemaProperty(order = 2, required = true) private String source;
-        @SchemaProperty(order = 3, defaultValue = "value") private String property = "value";
+        @SchemaProperty(order = 3, defaultValue = "value") private String property;
         @SchemaProperty(order = 4) private String destination;
-        boolean accepts(SQLiteEnrichmentEdition.Row row) {
-            return source.equals(row.target()) && (producer == null || producer.isBlank() || producer.equals(row.producer()));
-        }
-
-        String selectedProperty() {
-            return property == null || property.isBlank() ? "value" : property;
-        }
-
-        String target() { return destination == null || destination.isBlank() ? source : destination; }
+        @SchemaProperty(order = 5) private Condition condition;
+        String target() { return blank(destination) ? source : destination; }
     }
+
+    private static boolean blank(String text) { return text == null || text.isBlank(); }
 
     @Override
     public void validateConfiguration() {
-        if (filename == null || filename.isBlank() || !filename.matches("[^/\\\\]+") || filename.equals(".") || filename.equals(".."))
+        if (blank(filename) || !filename.matches("[^/\\\\]+") || filename.equals(".") || filename.equals(".."))
             throw new IllegalArgumentException("Expected a simple SQLite filename");
-        if (mappings == null || groups == null || (mappings.isEmpty() && groups.isEmpty()))
-            throw new IllegalArgumentException("Expected mappings or conditional groups");
-        for (var group : groups) {
-            if (group == null) throw new IllegalArgumentException("Empty enrichment group");
-            group.validate();
-        }
-        for (EnrichmentMapping mapping : mappings) {
-            if (mapping == null || mapping.source == null || mapping.source.isBlank() || !mapping.target().matches("[\\w-]+(?:\\.[\\w-]+){2}"))
-                throw new IllegalArgumentException("Expected source and qualified XOAI destination");
-        }
-    }
-
-    @Override
-    public void validateDraft() {
-        for (int i = 0; i < mappings.size(); i++) {
-            String producer = mappings.get(i).producer;
-            if (producer == null || producer.isBlank())
-                throw new IllegalArgumentException("Expected producer in mapping " + (i + 1));
+        if (fields == null || fields.isEmpty()) throw new IllegalArgumentException("Expected at least one field");
+        for (var field : fields) {
+            if (field == null || blank(field.producer) || blank(field.source)
+                    || !field.target().matches("[\\w-]+(?:\\.[\\w-]+){2}"))
+                throw new IllegalArgumentException("Expected producer, source and qualified XOAI destination");
+            if (field.condition != null) field.condition.validate();
         }
     }
 
@@ -79,6 +81,7 @@ public class ImportEnrichments extends AbstractTransformerRule {
         String network = snapshot.getNetwork().getAcronym();
         Path file = store.resolve(PathUtils.sanitizeNetworkAcronym(network)).resolve("enrichments").resolve(filename);
         try (var previewEdition = new SQLiteEnrichmentEdition(file, network)) {
+            previewDecisions = new ArrayList<>();
             bind(previewEdition);
             transform(snapshot, record, metadata);
         } finally {
@@ -94,18 +97,33 @@ public class ImportEnrichments extends AbstractTransformerRule {
         boolean changed = false;
         try {
             var rows = edition.read(record.getId(), record.getOriginalMetadataHash());
-            for (EnrichmentMapping mapping : mappings) {
+            for (var field : fields) {
+                boolean found = false;
                 for (var row : rows) {
-                    if (!mapping.accepts(row)) continue;
-                    JsonNode value = JSON.readTree(row.content()).path(mapping.selectedProperty());
-                    if (!value.isValueNode() || value.isNull() || value.asText().isBlank()) continue;
-                    if (!metadata.containsFieldValue(mapping.target(), value.asText())) {
-                        metadata.addFieldOcurrence(mapping.target(), value.asText());
+                    if (!field.source.equals(row.target()) || !field.producer.equals(row.producer())) continue;
+                    found = true;
+                    JsonNode content = JSON.readTree(row.content());
+                    var condition = field.condition;
+                    JsonNode observed = condition == null ? null : content.path(condition.property());
+                    boolean passed = condition == null || condition.matches(observed);
+                    JsonNode value = content.path(blank(field.property) ? "value" : field.property);
+                    String outcome;
+                    if (!passed) outcome = "filtered";
+                    else if (!value.isValueNode() || value.isNull() || value.asText().isBlank()) outcome = "missing";
+                    else if (metadata.containsFieldValue(field.target(), value.asText())) outcome = "present";
+                    else {
+                        metadata.addFieldOcurrence(field.target(), value.asText());
                         changed = true;
+                        outcome = "added";
+                    }
+                    if (previewDecisions != null && condition != null) {
+                        var check = new Check(field.source + "/" + condition.property, condition.operator, condition.threshold, observed, passed);
+                        previewDecisions.add(new Decision(field.source, List.of(field.target()), List.of(check), outcome));
                     }
                 }
+                if (!found && field.condition != null && previewDecisions != null)
+                    previewDecisions.add(new Decision(field.source, List.of(field.target()), List.of(), "missing"));
             }
-            for (var group : groups) changed |= group.apply(rows, metadata);
             return changed;
         } catch (Exception e) { throw new ValidationException("Reading " + filename + " for " + record.getId(), e); }
     }
