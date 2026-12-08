@@ -38,6 +38,9 @@ import org.lareferencia.core.metadata.SnapshotMetadata;
  */
 public interface ITransformerRule extends RuleConfigurationCheck {
 
+    /** Additional requirements for submitted configurations that predate a required setting. */
+    default void validateDraft() {}
+
     /** Executes a draft once. Resource-backed rules can open an edition for the duration of this call. */
     default void preview(Path store, SnapshotMetadata snapshot, IOAIRecord record, OAIRecordMetadata metadata) throws Exception {
         transform(snapshot, record, metadata);

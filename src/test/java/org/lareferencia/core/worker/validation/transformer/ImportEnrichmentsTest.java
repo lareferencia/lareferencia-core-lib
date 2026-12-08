@@ -19,7 +19,13 @@ class ImportEnrichmentsTest {
             {"@class":"org.lareferencia.core.worker.validation.transformer.SQLiteEnrichmentRule",
              "filename":"facetas.sqlite","mappings":[{"source":"dc.subject.ods"}]}
             """);
-        assertEquals("facetas.sqlite", assertInstanceOf(ImportEnrichments.class, rule).getFilename());
+        var legacy = assertInstanceOf(ImportEnrichments.class, rule);
+        assertEquals("facetas.sqlite", legacy.getFilename());
+        assertThrows(IllegalArgumentException.class, legacy::validateDraft);
+        legacy.getMappings().get(0).setProducer("  ");
+        assertThrows(IllegalArgumentException.class, legacy::validateDraft);
+        legacy.getMappings().get(0).setProducer("ods");
+        assertDoesNotThrow(legacy::validateDraft);
     }
 
     @Test void rejectsPathsAndNonliteralDestinationsOnDeserialization() {
