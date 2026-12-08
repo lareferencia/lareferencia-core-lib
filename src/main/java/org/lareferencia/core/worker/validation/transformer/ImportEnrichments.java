@@ -28,6 +28,8 @@ public class ImportEnrichments extends AbstractTransformerRule {
     private static final ObjectMapper JSON = new ObjectMapper();
     @Getter @Setter @SchemaProperty(order = 1) private String filename;
     @Getter @Setter @SchemaProperty(order = 2) private List<EnrichmentMapping> mappings = new ArrayList<>();
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    @Getter @Setter @SchemaProperty(order = 3) private List<EnrichmentGroup> groups = new ArrayList<>();
     private transient SQLiteEnrichmentEdition edition;
 
     @Getter @Setter
@@ -51,7 +53,12 @@ public class ImportEnrichments extends AbstractTransformerRule {
     public void validateConfiguration() {
         if (filename == null || filename.isBlank() || !filename.matches("[^/\\\\]+") || filename.equals(".") || filename.equals(".."))
             throw new IllegalArgumentException("Expected a simple SQLite filename");
-        if (mappings == null || mappings.isEmpty()) throw new IllegalArgumentException("Expected field mappings");
+        if (mappings == null || groups == null || (mappings.isEmpty() && groups.isEmpty()))
+            throw new IllegalArgumentException("Expected mappings or conditional groups");
+        for (var group : groups) {
+            if (group == null) throw new IllegalArgumentException("Empty enrichment group");
+            group.validate();
+        }
         for (EnrichmentMapping mapping : mappings) {
             if (mapping == null || mapping.source == null || mapping.source.isBlank() || !mapping.target().matches("[\\w-]+(?:\\.[\\w-]+){2}"))
                 throw new IllegalArgumentException("Expected source and qualified XOAI destination");
@@ -89,6 +96,7 @@ public class ImportEnrichments extends AbstractTransformerRule {
                     }
                 }
             }
+            for (var group : groups) changed |= group.apply(rows, metadata);
             return changed;
         } catch (Exception e) { throw new ValidationException("Reading " + filename + " for " + record.getId(), e); }
     }

@@ -303,6 +303,16 @@ public class ValidatorRuleSchemaService {
                         && map.getRawType() == Map.class && map.getActualTypeArguments()[1] == String.class) {
                     prop.put("additionalProperties", Map.of("type", "string"));
                 }
+                if ("object".equals(type) && !Map.class.isAssignableFrom(info.field.getType())) {
+                    Class<?> nested = info.field.getType();
+                    var variants = nested.getAnnotation(com.fasterxml.jackson.annotation.JsonSubTypes.class);
+                    if (variants == null) {
+                        prop.putAll(buildJsonSchema(collectAnnotatedFields(nested), locale));
+                    } else {
+                        prop.put("oneOf", Arrays.stream(variants.value())
+                                .map(variant -> nestedSchema(variant.value(), locale)).toList());
+                    }
+                }
                 if (!info.schemaProperty.initialValue().isEmpty()) {
                     prop.put("x-initial-value", parseDefault(info.schemaProperty.initialValue(), type));
                 }
@@ -338,20 +348,7 @@ public class ValidatorRuleSchemaService {
                 items.put("title", locale == null ? "value" : message("rule.common.arrayItem", "value", locale));
                 prop.put("items", items);
             } else {
-                // Assume complex type, build schema for it
-                Map<String, Object> items = new LinkedHashMap<>();
-                items.put("type", "object");
-                String itemKey = "rule." + genericType.getSimpleName() + ".name";
-                items.put("title", locale == null ? fallbackLabel(genericType.getSimpleName()) : message(itemKey, fallbackLabel(genericType.getSimpleName()), locale));
-
-                // Recursively build properties for the complex type
-                List<FieldInfo> nestedFields = collectAnnotatedFields(genericType);
-                Map<String, Object> nestedSchema = buildJsonSchema(nestedFields, locale);
-                if (nestedSchema.containsKey("properties")) {
-                    items.put("properties", nestedSchema.get("properties"));
-                }
-
-                prop.put("items", items);
+                prop.put("items", nestedSchema(genericType, locale));
             }
         } else {
             // Fallback for unknown generic type
@@ -360,6 +357,13 @@ public class ValidatorRuleSchemaService {
             items.put("title", locale == null ? "value" : message("rule.common.arrayItem", "value", locale));
             prop.put("items", items);
         }
+    }
+
+    private Map<String, Object> nestedSchema(Class<?> type, Locale locale) {
+        var schema = buildJsonSchema(collectAnnotatedFields(type), locale);
+        String fallback = fallbackLabel(type.getSimpleName());
+        schema.put("title", locale == null ? fallback : message("rule." + type.getSimpleName() + ".name", fallback, locale));
+        return schema;
     }
 
     private Class<?> getListGenericType(Field field) {
