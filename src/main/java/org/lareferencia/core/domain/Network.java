@@ -46,6 +46,9 @@ import jakarta.persistence.Transient;
 import org.lareferencia.core.util.ListAttributeConverter;
 import org.lareferencia.core.util.MapAttributeConverter;
 
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -118,6 +121,11 @@ public class Network {
 	
 	@Setter
 	private String metadataStoreSchema = "xoai";
+
+	@Setter
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "resource_link_xpaths", nullable = false, columnDefinition = "jsonb")
+	private Map<String, String> resourceLinkXpaths = new HashMap<>();
 
 	@Setter
 	private String originURL;

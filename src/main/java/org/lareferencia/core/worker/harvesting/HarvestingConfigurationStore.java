@@ -35,6 +35,11 @@ public class HarvestingConfigurationStore {
         return Path.of(PathUtils.getSnapshotPath(basePath, metadata), "harvesting-configuration.json");
     }
 
+    /** Format recorded at harvest time, including snapshots predating resource links. */
+    public String storedSchema(SnapshotMetadata snapshot) throws IOException {
+        return mapper.readTree(path(snapshot).toFile()).path("schema").asText("");
+    }
+
     public boolean compatible(SnapshotMetadata parent, Network network) {
         try { return Files.readString(path(parent)).equals(configuration(network)); }
         catch (IOException e) { return false; }
