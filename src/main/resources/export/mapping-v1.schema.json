@@ -144,6 +144,24 @@
                   }
                 ]
               },
+              "excludeElements": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(?:[A-Za-z_][A-Za-z0-9_-]*|\\*)(?:\\.(?:[A-Za-z_][A-Za-z0-9_-]*|\\*))*$"
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^(?:[A-Za-z_][A-Za-z0-9_-]*|\\*)(?:\\.(?:[A-Za-z_][A-Za-z0-9_-]*|\\*))*$"
+                    }
+                  }
+                ],
+                "description": "Omit elements matched by these selectors relative to the same context as forEach."
+              },
               "fields": {
                 "$ref": "#/$defs/fields"
               },

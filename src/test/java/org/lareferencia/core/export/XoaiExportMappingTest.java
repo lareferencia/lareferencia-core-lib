@@ -1,5 +1,6 @@
 package org.lareferencia.core.export;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -40,6 +41,22 @@ class XoaiExportMappingTest {
         assertTrue(data.path("flag").asBoolean());
         assertEquals(data, mapping.project(XML.replace(" xmlns=\"http://www.lyncode.com/xoai\"", "")));
     }
+
+    @Test void longSelectorListsKeepDocumentOrderAndDeduplicateOverlaps() throws Exception {
+        var specification = (ObjectNode) ExportJson.JSON.readTree(spec("""
+            {"ids":{"fields":{"value":{"select":":value","type":"string","many":false}}}}
+            """));
+        var selectors = specification.withObject("/fields/ids").putArray("forEach");
+        selectors.add("dc.identifier.uri");
+        for (int i = 0; i < 80; i++) selectors.add("dc.identifier.unused" + i);
+        selectors.add("dc.identifier.*");
+        selectors.add("dc.identifier");
+
+        assertEquals(ExportJson.JSON.readTree("""
+            [{"value":"parent"},{"value":"ark:/123"},{"value":"ark:/123"}]
+            """), new XoaiExportMapping(specification).project(XML).path("ids"));
+    }
+
     @Test void invalidMappingsAndRecordErrorsAreDistinct() throws Exception {
         assertThrows(IllegalArgumentException.class, () -> mapping("{\"x\":{\"select\":\"dc.'bad\",\"type\":\"string\"}}"));
         assertThrows(IllegalArgumentException.class, () -> mapping("{\"x\":{\"select\":\"dc.title\",\"type\":\"decimal\"}}"));

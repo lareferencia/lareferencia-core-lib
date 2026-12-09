@@ -15,7 +15,7 @@ public final class XoaiExportMapping {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final JsonNode specification;
 
-    private final String filterExpression;
+    private final List<String> filterExpressions;
 
     public XoaiExportMapping(JsonNode specification) {
         this.specification = specification.deepCopy();
@@ -32,7 +32,7 @@ public final class XoaiExportMapping {
             JsonNode selectors = filter.path("select");
             if (!selectors.isArray() || selectors.isEmpty())
                 throw new IllegalArgumentException("recordFilter.select requires a non-empty array");
-            filterExpression = selectionExpression(selectors, false);
+            filterExpressions = expressions(selectors, false);
             JsonNode prefixes = filter.path("startsWithAny");
             if (!prefixes.isArray() || prefixes.isEmpty())
                 throw new IllegalArgumentException("startsWithAny requires a non-empty array");
@@ -40,7 +40,7 @@ public final class XoaiExportMapping {
                 if (!prefix.isTextual() || prefix.textValue().isBlank())
                     throw new IllegalArgumentException("startsWithAny entries must be non-blank strings");
         } else {
-            filterExpression = null;
+            filterExpressions = List.of();
         }
         validateFields(specification.path("fields"));
     }
@@ -57,15 +57,14 @@ public final class XoaiExportMapping {
 
     Optional<ObjectNode> projectIfSelected(Document document) throws Exception {
         Element root = xoaiRoot(document);
-        if (filterExpression != null && !matchesFilter(root)) return Optional.empty();
+        if (!filterExpressions.isEmpty() && !matchesFilter(root)) return Optional.empty();
         return Optional.of(fields(root, specification.get("fields")));
     }
 
     private boolean matchesFilter(Element root) throws XPathExpressionException {
-        NodeList values = (NodeList) XPathFactory.newInstance().newXPath()
-                .evaluate(filterExpression, root, XPathConstants.NODESET);
-        for (int i = 0; i < values.getLength(); i++) {
-            String text = values.item(i).getTextContent().strip();
+        XPath xpath = XPathFactory.newInstance().newXPath();
+        for (Node node : select(xpath, root, filterExpressions)) {
+            String text = node.getTextContent().strip();
             for (JsonNode prefix : specification.get("recordFilter").get("startsWithAny"))
                 if (text.startsWith(prefix.textValue())) return true;
         }
@@ -90,8 +89,9 @@ public final class XoaiExportMapping {
         if (!fields.isObject()) throw new IllegalArgumentException("fields must be an object");
         fields.elements().forEachRemaining(rule -> {
             if (rule.has("forEach")) {
-                allowed(rule, Set.of("forEach", "fields", "occurrenceStart", "includeContext"));
-                selectionExpression(rule.get("forEach"), true);
+                allowed(rule, Set.of("forEach", "excludeElements", "fields", "occurrenceStart", "includeContext"));
+                expressions(rule.get("forEach"), true);
+                if (rule.has("excludeElements")) expressions(rule.get("excludeElements"), true);
                 validateFields(rule.path("fields"));
                 if (rule.has("includeContext")) {
                     JsonNode context = rule.get("includeContext");
@@ -141,10 +141,9 @@ public final class XoaiExportMapping {
         });
     }
 
-    /** XPath union keeps source document order and selects overlapping elements once. */
-    private static String selectionExpression(JsonNode selector, boolean elements) {
-        if (!selector.isArray()) return expression(selector, elements);
-        if (selector.isEmpty()) throw new IllegalArgumentException("forEach selectors cannot be empty");
+    private static List<String> expressions(JsonNode selector, boolean elements) {
+        if (!selector.isArray()) return List.of(expression(selector, elements));
+        if (selector.isEmpty()) throw new IllegalArgumentException("Selector arrays cannot be empty");
         List<String> paths = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (JsonNode item : selector) {
@@ -152,7 +151,23 @@ public final class XoaiExportMapping {
             if (!seen.add(path)) throw new IllegalArgumentException("Duplicate selector");
             paths.add(path);
         }
-        return String.join(" | ", paths);
+        return paths;
+    }
+
+    /** Evaluate each path separately to stay within JAXP's per-expression limit. */
+    private static List<Node> select(XPath xpath, Node context, List<String> paths) throws XPathExpressionException {
+        List<Node> nodes = new ArrayList<>();
+        for (String path : paths) {
+            NodeList matches = (NodeList) xpath.evaluate(path, context, XPathConstants.NODESET);
+            for (int i = 0; i < matches.getLength(); i++) nodes.add(matches.item(i));
+        }
+        if (paths.size() == 1) return nodes;
+        List<Node> unique = new ArrayList<>(new LinkedHashSet<>(nodes));
+        unique.sort((left, right) -> {
+            if (left.isSameNode(right)) return 0;
+            return (left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING) != 0 ? -1 : 1;
+        });
+        return unique;
     }
 
     private static ObjectNode withContext(ObjectNode result, Node element, JsonNode rule) {
@@ -198,25 +213,29 @@ public final class XoaiExportMapping {
 
     private static ObjectNode fields(Node context, JsonNode definitions) throws Exception {
         ObjectNode result = JSON.createObjectNode();
+        XPath xpath = XPathFactory.newInstance().newXPath();
         Iterator<Map.Entry<String, JsonNode>> iterator = definitions.fields();
         while (iterator.hasNext()) {
             Map.Entry<String, JsonNode> entry = iterator.next();
             JsonNode rule = entry.getValue();
             boolean grouped = rule.has("forEach");
-            NodeList nodes = (NodeList) XPathFactory.newInstance().newXPath().evaluate(
-                    grouped ? selectionExpression(rule.get("forEach"), true) : expression(rule.get("select"), false), context, XPathConstants.NODESET);
+            List<Node> nodes = select(xpath, context, expressions(rule.get(grouped ? "forEach" : "select"), grouped));
+            Set<Node> excluded = rule.has("excludeElements")
+                    ? new HashSet<>(select(xpath, context, expressions(rule.get("excludeElements"), true)))
+                    : Set.of();
             ArrayNode values = JSON.createArrayNode();
             Set<JsonNode> seen = new HashSet<>();
-            for (int i = 0; i < nodes.getLength(); i++) {
+            for (Node node : nodes) {
+                if (excluded.contains(node)) continue;
                 JsonNode value;
                 if (grouped && rule.has("occurrenceStart")) {
-                    for (Node occurrence : occurrences(nodes.item(i), rule.path("occurrenceStart").asText()))
-                        values.add(withContext(fields(occurrence, rule.get("fields")), nodes.item(i), rule));
+                    for (Node occurrence : occurrences(node, rule.path("occurrenceStart").asText()))
+                        values.add(withContext(fields(occurrence, rule.get("fields")), node, rule));
                     continue;
                 }
-                if (grouped) value = withContext(fields(nodes.item(i), rule.get("fields")), nodes.item(i), rule);
+                if (grouped) value = withContext(fields(node, rule.get("fields")), node, rule);
                 else {
-                    String text = nodes.item(i).getTextContent();
+                    String text = node.getTextContent();
                     if (rule.path("normalize").isArray() && rule.get("normalize").size() > 0) text = text.trim();
                     if (rule.has("maxLength") && text.codePointCount(0, text.length()) > rule.get("maxLength").asInt()) continue;
                     if (rule.has("excludePrefixes") && hasExcludedPrefix(text, rule)) continue;
