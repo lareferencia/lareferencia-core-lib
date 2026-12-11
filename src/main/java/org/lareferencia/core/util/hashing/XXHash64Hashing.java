@@ -21,6 +21,8 @@
 
 package org.lareferencia.core.util.hashing;
 
+import java.nio.charset.StandardCharsets;
+
 import net.openhft.hashing.LongHashFunction;
 
 /**
@@ -45,8 +47,7 @@ public class XXHash64Hashing implements IHashingHelper {
 	 */
 	@Override
 	public String calculateHash(String metadata) {
-	   	return String.format("%016X", LongHashFunction.xx().hashBytes(  metadata.toString().getBytes() )) ;  
-
+		return String.format("%016X", calculateHashLong(metadata));
 	}
 
 	/**
@@ -56,7 +57,7 @@ public class XXHash64Hashing implements IHashingHelper {
 	 * @return a Long value representing the hash
 	 */
 	public static Long calculateHashLong(String metadata) {
-	   	return LongHashFunction.xx().hashBytes(  metadata.toString().getBytes() );  
+		return LongHashFunction.xx().hashBytes(metadata.getBytes(StandardCharsets.UTF_8));
 	}
 
 }
