@@ -95,9 +95,7 @@ class ImportEnrichmentsTest {
             assertEquals(List.of("existing","CC","BY"), xml.getFieldOcurrences(value.getSource()));
             assertEquals(List.of("BR"), xml.getFieldOcurrences(country.getDestination()));
             assertFalse(rule.transform(null, record, xml));
-            record.setOriginalMetadataHash("changed");
-            assertTrue(edition.read(record.getId(), record.getOriginalMetadataHash()).isEmpty());
-            assertTrue(edition.read("missing","hash").isEmpty());
+            assertTrue(edition.read("missing").isEmpty());
         }
         assertThrows(Exception.class, () -> new SQLiteEnrichmentEdition(file, "BR"));
         try (var db = DriverManager.getConnection("jdbc:sqlite:" + file); var sql = db.createStatement()) {

@@ -17,13 +17,13 @@ import org.lareferencia.core.util.PathUtils;
         editorSuggestions = "enrichment-sqlite",
         documentation = {
             @ValidatorRuleMeta.Documentation(language = "es",
-                    usage = "Seleccioná la edición SQLite de enriquecimientos publicada para la red. En cada correspondencia indicá el productor, el campo publicado y la propiedad que se leerá. Podés indicar un destino XOAI. Se buscan las filas del registro y de su versión original cosechada.",
+                    usage = "Seleccioná la edición SQLite de enriquecimientos publicada para la red. En cada correspondencia indicá el productor, el campo publicado y la propiedad que se leerá. Podés indicar un destino XOAI. Se buscan las filas por ID de catálogo.",
                     example = "Para importar una clasificación, asigná la propiedad value del origen dc.subject.ford al destino dc.subject.ford. Si la edición devuelve Engenharia y ese valor ya existe, se conserva sin duplicarlo."),
             @ValidatorRuleMeta.Documentation(language = "en",
-                    usage = "Select the network’s published SQLite enrichment edition. For each mapping, enter the producer, published field and property to read. You can specify an XOAI destination. Rows are looked up for the record and its original harvested version.",
+                    usage = "Select the network’s published SQLite enrichment edition. For each mapping, enter the producer, published field and property to read. You can specify an XOAI destination. Rows are looked up by catalog ID.",
                     example = "To import a classification, map the value property of source dc.subject.ford to destination dc.subject.ford. If the edition returns Engenharia and that value is present, it is retained without duplication."),
             @ValidatorRuleMeta.Documentation(language = "pt",
-                    usage = "Selecione a edição SQLite de enriquecimentos publicada para a rede. Em cada correspondência, indique o produtor, o campo publicado e a propriedade a ler. Pode indicar um destino XOAI. A regra procura os enriquecimentos associados à versão original do registo nessa colheita.",
+                    usage = "Selecione a edição SQLite de enriquecimentos publicada para a rede. Em cada correspondência, indique o produtor, o campo publicado e a propriedade a ler. Pode indicar um destino XOAI. A regra procura os enriquecimentos pelo ID de catálogo.",
                     example = "Para importar uma classificação, associe a propriedade value da origem dc.subject.ford ao destino dc.subject.ford. Se a edição devolver Engenharia e o valor já existir, conserva-se sem duplicação.")
         })
 public class ImportEnrichments extends AbstractTransformerRule {
@@ -98,7 +98,7 @@ public class ImportEnrichments extends AbstractTransformerRule {
         if (edition == null) throw new ValidationException("Enrichment rule has not been initialized");
         boolean changed = false;
         try {
-            var rows = edition.read(record.getId(), record.getOriginalMetadataHash());
+            var rows = edition.read(record.getId());
             for (var field : fields) {
                 boolean found = false;
                 for (var row : rows) {

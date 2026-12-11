@@ -344,6 +344,7 @@ public class ValidationWorker extends BaseIteratorWorker<OAIRecord, NetworkRunni
             if (!editions.isEmpty()) {
                 var digest = MessageDigest.getInstance("SHA-256");
                 digest.update(fingerprint.getHash().getBytes(StandardCharsets.UTF_8));
+                digest.update("enrichment-catalog-id-v1".getBytes(StandardCharsets.UTF_8));
                 for (var edition : editions.values()) {
                     digest.update(edition.digest().getBytes(StandardCharsets.UTF_8));
                 }
