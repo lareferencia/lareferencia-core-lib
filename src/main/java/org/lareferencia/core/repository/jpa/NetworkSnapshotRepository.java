@@ -133,6 +133,9 @@ public interface NetworkSnapshotRepository extends JpaRepository<NetworkSnapshot
 	 * @param pageable pagination information
 	 * @return page of snapshots
 	 */
+    Page<NetworkSnapshot> findByNetworkAndStatusAndDeletedFalseAndEndTimeBetween(Network network, SnapshotStatus status,
+            LocalDateTime from, LocalDateTime to, Pageable pageable);
+
 	Page<NetworkSnapshot> findByNetworkAndStatusAndEndTimeBetween(Network network, SnapshotStatus status, LocalDateTime from, LocalDateTime to, Pageable pageable);
 
 	/**
