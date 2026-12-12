@@ -27,8 +27,7 @@ class FullUnindexerWorkerTest {
         Probe worker = new Probe(12, 0);
         worker.run();
         assertEquals("Completed", worker.getStatus());
-        assertEquals(List.of("count", "<delete><query>network_acronym_str:CU</query></delete>",
-                "<commit/>", "count"), worker.operations);
+        assertEquals(List.of("count", "delete network_acronym_str:CU", "commit", "count"), worker.operations);
     }
 
     @Test
@@ -75,6 +74,37 @@ class FullUnindexerWorkerTest {
         assertEquals(List.of("count"), worker.operations);
     }
 
+    @Test
+    void deleteOnlyBatchesCommitWithoutAPaginatorOrPublisherMap() throws Exception {
+        var indexer = new IndexerWorker("http://localhost:8983/solr/oai");
+        indexer.solrClient.close();
+        indexer.setExecuteDeletion(true);
+        indexer.setSolrNetworkIDField("network_acronym_str");
+        var semantic = new SemanticIndexerWorker();
+        semantic.setExecuteDeletion(true);
+        semantic.setSolrNetworkIDField("network_acronym_str");
+        for (BaseIndexerWorker worker : List.of(indexer, semantic)) {
+            var probe = new Probe(3, 0);
+            ReflectionTestUtils.setField(worker, "solrClient", probe.client());
+            worker.setRunningContext(probe.getRunningContext());
+            worker.run();
+            assertEquals(List.of("count", "delete network_acronym_str:CU", "commit", "count"), probe.operations);
+        }
+    }
+
+    @Test
+    void failedBatchCommitIsReportedToTheTaskManager() throws Exception {
+        var probe = new Probe(3, 0);
+        probe.failCommit = true;
+        var worker = new SemanticIndexerWorker();
+        worker.setExecuteDeletion(true);
+        worker.setSolrNetworkIDField("network_acronym_str");
+        worker.setRunningContext(probe.getRunningContext());
+        ReflectionTestUtils.setField(worker, "solrClient", probe.client());
+        assertThrows(IllegalStateException.class, worker::run);
+        assertTrue(worker.getExecutionFailure().contains("commit refused"));
+    }
+
     private SnapshotIndexingService configureInvalidation(Probe worker) {
         var snapshots = mock(ISnapshotStore.class);
         when(snapshots.findLastGoodKnownSnapshot(any(Network.class))).thenReturn(102L);
@@ -91,10 +121,24 @@ class FullUnindexerWorkerTest {
         final List<String> operations = new ArrayList<>();
         boolean failCommit;
 
+        HttpSolrClient client() {
+            return solrClient;
+        }
+
         Probe(long before, long after) throws Exception {
             super("http://localhost:8983/solr/biblio");
             solrClient.close();
             solrClient = mock(HttpSolrClient.class);
+            when(solrClient.getBaseURL()).thenReturn(getSolrUrl());
+            when(solrClient.deleteByQuery(anyString())).thenAnswer(call -> {
+                operations.add("delete " + call.getArgument(0));
+                return null;
+            });
+            when(solrClient.commit()).thenAnswer(call -> {
+                operations.add("commit");
+                if (failCommit) throw new IOException("commit refused");
+                return null;
+            });
             when(solrClient.query(any(SolrQuery.class))).thenAnswer(invocation -> {
                 SolrQuery query = invocation.getArgument(0);
                 assertEquals("network_acronym_str:CU", query.getQuery());
@@ -111,12 +155,6 @@ class FullUnindexerWorkerTest {
             network.setAcronym("CU");
             this.runningContext = new NetworkRunningContext(network);
             setSolrNetworkIDField("network_acronym_str");
-        }
-
-        @Override
-        protected void sendUpdateToSolr(String xml) throws IOException {
-            operations.add(xml);
-            if (failCommit && xml.equals("<commit/>")) throw new IOException("commit refused");
         }
     }
 }

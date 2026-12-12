@@ -153,14 +153,8 @@ public class IndexerWorker extends BaseIndexerWorker {
 		// Empty incremental runs never call prePage; reset state for every execution.
 		stringBuffer = new StringBuffer();
 
-		if (executeDeletion && !executeIndexing) { // si es un borrado sin indexacion
-
-			logger.debug("Executing index deletion (without indexing): " + runningContext.getNetwork().getAcronym());
-
-			// Si es solo un borrado envia el mensaje de borrado
-			delete(runningContext.getNetwork().getAcronym());
-			// establece un paginador nulo para no recorrer los registros
-
+		if (executeDeletion && !executeIndexing) {
+			unindexNetwork(solrClient, solrNetworkIDField);
 		} else {
 
 			// busca el lgk

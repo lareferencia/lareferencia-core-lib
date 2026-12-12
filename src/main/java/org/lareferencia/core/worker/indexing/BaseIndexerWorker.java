@@ -1,8 +1,10 @@
 package org.lareferencia.core.worker.indexing;
 
 import java.time.Instant;
+import java.util.Map;
 
 import org.apache.logging.log4j.LogManager;
+import org.apache.solr.client.solrj.impl.HttpSolrClient;
 import org.lareferencia.core.domain.IndexingResult;
 import org.lareferencia.core.domain.OAIRecord;
 import org.lareferencia.core.domain.SnapshotIndexStatus;
@@ -15,6 +17,7 @@ import org.lareferencia.core.service.validation.ValidationManifestStore;
 import org.lareferencia.core.util.IRecordFingerprintHelper;
 import org.lareferencia.core.worker.BaseBatchWorker;
 import org.lareferencia.core.worker.NetworkRunningContext;
+import org.lareferencia.core.worker.solr.RunningSolrException;
 import org.springframework.beans.factory.BeanNameAware;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Propagation;
@@ -28,6 +31,7 @@ public abstract class BaseIndexerWorker extends BaseBatchWorker<ValidationRecord
     @Autowired protected ISnapshotStore snapshotStore;
     @Autowired protected SnapshotLogService snapshotLogService;
     @Autowired private ValidationManifestStore validationManifestStore;
+    private Map<String, String> indexerUrls = Map.of();
     private String workerBeanName;
     private Long indexingSnapshotId;
     private long indexingGeneration;
@@ -35,6 +39,22 @@ public abstract class BaseIndexerWorker extends BaseBatchWorker<ValidationRecord
 
     @Override
     public final void setBeanName(String name) { workerBeanName = name; }
+
+    /** Optional XML mapping from publisher bean names to their Solr cores. */
+    public void setIndexerUrls(Map<String, String> indexerUrls) {
+        this.indexerUrls = indexerUrls;
+    }
+
+    /** Delete-only batches have no paginator, so BaseBatchWorker skips postRun(). */
+    protected final void unindexNetwork(HttpSolrClient client, String networkField) {
+        var deletion = new SolrNetworkDeletion(client, networkField, runningContext.getNetwork());
+        try {
+            deletion.delete(snapshotStore, indexingResults, indexerUrls);
+            deletion.commitAndVerify();
+        } catch (RunningSolrException failure) {
+            throw new IllegalStateException(failure.getMessage(), failure);
+        }
+    }
 
     protected final void beginIndexing(Long snapshotId) {
         if (workerBeanName == null || workerBeanName.isBlank()) {

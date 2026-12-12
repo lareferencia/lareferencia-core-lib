@@ -191,7 +191,7 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 		failedEmbeddingsCount = 0;
 		documentsToBeIndexed = null;
 		if (isDeletionOnlyMode()) {
-			handleDeletionOnly();
+			unindexNetwork(solrClient, solrNetworkIDField);
 			return;
 		}
 
@@ -313,12 +313,6 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 
 	private boolean isDeletionOnlyMode() {
 		return executeDeletion && !executeIndexing;
-	}
-
-	private void handleDeletionOnly() {
-		logger.debug(MessageFormat.format("Executing index deletion (without indexing): {0}",
-				runningContext.getNetwork().getAcronym()));
-		delete(runningContext.getNetwork().getAcronym());
 	}
 
 	private boolean initializeSnapshot() {
