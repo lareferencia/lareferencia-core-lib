@@ -120,7 +120,12 @@ public class DynamicYearRangeFieldContentValidatorRule extends AbstractValidator
 			return ContentValidatorResult.diagnostic(false, ValidationDiagnostic.INVALID_YEAR);
 		}
 
-		int year = Integer.parseInt(matcher.group());
+		int year;
+		try {
+			year = Integer.parseInt(matcher.group());
+		} catch (NumberFormatException overflow) {
+			return ContentValidatorResult.diagnostic(false, ValidationDiagnostic.INVALID_YEAR);
+		}
 		int startYear = referenceYear - lowerLimit;
 		int endYear = referenceYear + upperLimit;
 		return new ContentValidatorResult(year >= startYear && year <= endYear, Integer.toString(year));

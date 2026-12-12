@@ -105,10 +105,11 @@ public class FieldExpressionEvaluator extends AbstractEvaluator<Boolean> {
 	List<ContentValidatorResult> evaluationResults;
 
     /** Validator drafts opt into strict compilation. Other callers keep their legacy expression grammar. */
-    void prepare(String expression) {
+    CompiledFieldExpression prepare(String expression) {
         if (compiled == null || !compiled.source().equals(expression)) {
             compiled = CompiledFieldExpression.compile(expression);
         }
+        return compiled;
     }
 
 	@Override

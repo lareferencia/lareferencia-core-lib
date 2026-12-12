@@ -108,7 +108,6 @@ class FieldExpressionValidatorRuleTest {
         "dc.title=='book' AND|FIELD_EXPRESSION_INCOMPLETE|AND|18",
         "(dc.title=='book'|FIELD_EXPRESSION_OPEN|(|1",
         "dc.title=='book')|FIELD_EXPRESSION_CLOSE|)|17",
-        "dc.title=='book' OR dc.missing=%'['|FIELD_EXPRESSION_REGEX|dc.missing=%'['|21",
         "NOT (AND dc.title=='book')|FIELD_EXPRESSION_OPERAND|AND|6",
         "dc.title=='📖' dc.type=='book'|FIELD_EXPRESSION_OPERATOR|dc.type=='book'|15"
     })
@@ -122,6 +121,17 @@ class FieldExpressionValidatorRuleTest {
         assertEquals(position, error.getParameters().get("position"));
         assertThrows(RuleConfigurationException.class, () -> rule.validate(metadata));
         verifyNoInteractions(metadata);
+    }
+
+    @Test
+    void storedRegexIsReportedWhenTheFieldExistsAndDraftsAreAlwaysChecked() {
+        var rule = createRuleWithQuantifier(QuantifierValues.ALL);
+        rule.setExpression("dc.title=%'['");
+        assertEquals("FIELD_EXPRESSION_REGEX", assertThrows(RuleConfigurationException.class,
+                rule::validateConfiguration).getCode());
+        when(metadata.getFieldOcurrences("dc.title")).thenReturn(java.util.List.of("book"));
+        assertEquals("FIELD_EXPRESSION_REGEX", assertThrows(RuleConfigurationException.class,
+                () -> rule.validate(metadata)).getCode());
     }
 
     @Test

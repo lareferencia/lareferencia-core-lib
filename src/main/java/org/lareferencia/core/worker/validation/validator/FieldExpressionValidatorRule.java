@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation.validator;
 
+import org.lareferencia.core.worker.validation.RuleConfigurationException;
 import org.lareferencia.core.worker.validation.QuantifierValues;
 import org.lareferencia.core.worker.validation.ExplainsValidation;
 import org.apache.logging.log4j.LogManager;
@@ -93,7 +94,8 @@ public class FieldExpressionValidatorRule extends AbstractValidatorRule implemen
 
     @Override
     public synchronized void validateConfiguration() {
-        evaluator.prepare(expression);
+        var prepared = evaluator.prepare(expression);
+        if (prepared.regexError() != null) throw prepared.regexError();
     }
 
 	/**
@@ -104,10 +106,12 @@ public class FieldExpressionValidatorRule extends AbstractValidatorRule implemen
 	 */
 	public synchronized ValidatorRuleResult validate(OAIRecordMetadata metadata) {
 
-        validateConfiguration();
+        evaluator.prepare(expression);
         boolean valid = false;
         try {
             valid = evaluator.evaluate(expression, metadata);
+        } catch (RuleConfigurationException invalid) {
+            throw invalid;
         } catch (Exception | StackOverflowError e) {
             logger.error("Error evaluating expression {} for {}", expression, metadata.getIdentifier(), e);
         }

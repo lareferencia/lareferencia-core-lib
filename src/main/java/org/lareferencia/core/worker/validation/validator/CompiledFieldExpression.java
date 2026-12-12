@@ -12,7 +12,8 @@ import java.util.regex.PatternSyntaxException;
 import org.lareferencia.core.worker.validation.RuleConfigurationException;
 
 /** Checks the complete input before any record is read. Javaluator evaluates the resulting tokens. */
-record CompiledFieldExpression(String source, List<String> tokens, Map<String, Comparison> comparisons) {
+record CompiledFieldExpression(String source, List<String> tokens, Map<String, Comparison> comparisons,
+        RuleConfigurationException regexError) {
     private static final String NAME = "[^\\s()'=%.:]+";
     private static final String FIELD = NAME + "(?:\\." + NAME + ")*(?::" + NAME + ")?";
     private static final Pattern COMPARISON = Pattern.compile("(" + FIELD + ")(==|=%)'([^']*)'");
@@ -29,6 +30,7 @@ record CompiledFieldExpression(String source, List<String> tokens, Map<String, C
         var tokens = new ArrayList<String>();
         var comparisons = new HashMap<String, Comparison>();
         var openings = new ArrayDeque<Integer>();
+        RuleConfigurationException firstRegexError = null;
         boolean needsOperand = true;
         Matcher lexer = TOKEN.matcher(source);
         int start = 0;
@@ -50,7 +52,10 @@ record CompiledFieldExpression(String source, List<String> tokens, Map<String, C
                 try {
                     matches = lexer.group(2).equals("==") ? value::equals : Pattern.compile(value).asMatchPredicate();
                 } catch (PatternSyntaxException e) {
-                    throw error("FIELD_EXPRESSION_REGEX", "Invalid regular expression", source, token, start);
+                    var invalid = error("FIELD_EXPRESSION_REGEX", "Invalid regular expression", source, token, start);
+                    if (firstRegexError == null) firstRegexError = invalid;
+                    // A stored rule only evaluates the regex when this field has an occurrence.
+                    matches = ignored -> { throw invalid; };
                 }
                 comparisons.put(token, new Comparison(lexer.group(1), matches));
                 needsOperand = false;
@@ -72,7 +77,7 @@ record CompiledFieldExpression(String source, List<String> tokens, Map<String, C
         if (!openings.isEmpty()) {
             throw error("FIELD_EXPRESSION_OPEN", "Missing closing parenthesis", source, "(", openings.peek());
         }
-        return new CompiledFieldExpression(source, List.copyOf(tokens), Map.copyOf(comparisons));
+        return new CompiledFieldExpression(source, List.copyOf(tokens), Map.copyOf(comparisons), firstRegexError);
     }
 
     private static RuleConfigurationException error(String code, String reason, String source,
