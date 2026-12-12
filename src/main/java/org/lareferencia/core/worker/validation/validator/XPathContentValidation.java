@@ -1,5 +1,6 @@
 package org.lareferencia.core.worker.validation.validator;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import java.util.ArrayList;
 import java.util.List;
 import org.lareferencia.core.worker.validation.AbstractValidatorFieldContentRule;
@@ -14,7 +15,7 @@ public final class XPathContentValidation {
         var results = new ArrayList<ContentValidatorResult>();
         int validCount = 0;
         for (Node node : nodes) {
-            var result = rule.validate(node.getFirstChild().getNodeValue());
+            var result = rule.validate(MedatadaDOMHelper.fieldText(node));
             results.add(result);
             if (result.isValid()) validCount++;
         }

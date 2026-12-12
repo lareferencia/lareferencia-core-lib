@@ -1,5 +1,6 @@
 package org.lareferencia.core.worker.validation.xpath;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -45,7 +46,7 @@ public final class XPathOccurrenceSelector {
                 if (child.getNodeType() == Node.ELEMENT_NODE) throw incompatible();
             }
             // Legacy value rules read the first child; empty cleanup also needs childless elements.
-            if (includeEmpty || (node.hasChildNodes() && node.getFirstChild().getNodeValue() != null)) result.add(node);
+            if (includeEmpty || (node.hasChildNodes() && MedatadaDOMHelper.fieldText(node) != null)) result.add(node);
         }
         return result;
     }

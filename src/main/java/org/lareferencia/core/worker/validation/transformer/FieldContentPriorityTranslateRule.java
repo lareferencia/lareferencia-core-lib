@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -118,7 +119,7 @@ public class FieldContentPriorityTranslateRule extends AbstractTransformerRule {
 		// The historical rule suppresses values seen in the source, even after their removal.
 		Set<String> existingValues = new HashSet<>();
 		for (Node node : sourceNodes) {
-			existingValues.add(node.getFirstChild().getNodeValue());
+			existingValues.add(MedatadaDOMHelper.fieldText(node));
 		}
 
 		boolean changed = false;
@@ -132,7 +133,7 @@ public class FieldContentPriorityTranslateRule extends AbstractTransformerRule {
 
 			boolean matchFound = false;
 			for (Node node : sourceNodes) {
-				String value = node.getFirstChild().getNodeValue();
+				String value = MedatadaDOMHelper.fieldText(node);
 				matchFound = testValueAsPrefix
 						? value.startsWith(translation.getSearch()) : value.equals(translation.getSearch());
 

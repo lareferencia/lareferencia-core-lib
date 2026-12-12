@@ -1,5 +1,6 @@
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import java.util.HashSet;
 import org.lareferencia.core.domain.IOAIRecord;
 import org.lareferencia.core.metadata.SnapshotMetadata;
@@ -36,7 +37,7 @@ public final class RemoveDuplicateOccurrencesRuleXPath extends AbstractTransform
         boolean changed = false;
         var seen = new HashSet<String>();
         for (Node node : selector.select(metadata, false)) {
-            if (!seen.add(node.getFirstChild().getNodeValue())) {
+            if (!seen.add(MedatadaDOMHelper.fieldText(node))) {
                 metadata.removeNode(node);
                 changed = true;
             }

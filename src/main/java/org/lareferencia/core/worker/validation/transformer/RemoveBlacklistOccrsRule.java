@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -87,7 +88,7 @@ public class RemoveBlacklistOccrsRule extends AbstractTransformerRule {
 	public boolean transform(SnapshotMetadata snapshotMetadata, IOAIRecord record, OAIRecordMetadata metadata) {
 		boolean removed = false;
 		for (Node node : metadata.getFieldNodes(fieldName)) {
-			if (blacklist.contains(node.getFirstChild().getNodeValue())) {
+			if (blacklist.contains(MedatadaDOMHelper.fieldText(node))) {
 				metadata.removeNode(node);
 				removed = true;
 			}

@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -99,7 +100,7 @@ public class RemoveDuplicateVocabularyOccrsRule extends AbstractTransformerRule 
 		int bestRank = Integer.MAX_VALUE;
 		boolean removed = false;
 		for (Node node : metadata.getFieldNodes(fieldName)) {
-			int rank = vocabulary.indexOf(node.getFirstChild().getNodeValue());
+			int rank = vocabulary.indexOf(MedatadaDOMHelper.fieldText(node));
 			if (rank < 0) {
 				continue;
 			}

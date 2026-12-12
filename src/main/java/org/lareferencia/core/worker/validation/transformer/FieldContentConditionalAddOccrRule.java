@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -130,7 +131,7 @@ public class FieldContentConditionalAddOccrRule extends AbstractTransformerRule 
             Set<String> seen = new HashSet<>();
             // getFieldNodes returns a snapshot; removing a node does not invalidate the iteration.
             for (Node node : metadata.getFieldNodes(fieldName)) {
-                if (!seen.add(node.getFirstChild().getNodeValue())) {
+                if (!seen.add(MedatadaDOMHelper.fieldText(node))) {
                     metadata.removeNode(node);
                     wasTransformed = true;
                 }

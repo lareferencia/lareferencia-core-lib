@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -100,7 +101,7 @@ public class RemoveDuplicateOccrsRule extends AbstractTransformerRule {
 		Set<String> seen = new HashSet<>();
 		boolean removed = false;
 		for (Node node : nodes) {
-			if (!seen.add(node.getFirstChild().getNodeValue())) {
+			if (!seen.add(MedatadaDOMHelper.fieldText(node))) {
 				metadata.removeNode(node);
 				removed = true;
 			}

@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -102,7 +103,7 @@ public class FieldContentNormalizeRule extends AbstractTransformerRule {
 		Set<String> seen = Boolean.TRUE.equals(removeDuplicatedOccurrences) ? new HashSet<>() : null;
 		boolean changed = false;
 		for (Node node : metadata.getFieldNodes(fieldName)) {
-			String value = node.getFirstChild().getNodeValue();
+			String value = MedatadaDOMHelper.fieldText(node);
 			boolean invalid = removeInvalidOccurrences && !validationRule.validate(value).isValid();
 			if (invalid) {
 				metadata.removeNode(node);

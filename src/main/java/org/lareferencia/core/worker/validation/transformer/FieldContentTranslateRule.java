@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Getter;
 import lombok.Setter;
@@ -198,14 +199,14 @@ public class FieldContentTranslateRule extends AbstractTransformerRule {
         Set<Node> destinationNodes = new HashSet<>(metadata.getFieldNodes(base));
         if (includeQualifiers) destinationNodes.addAll(metadata.getFieldNodes(base + ".*"));
         for (Node node : destinationNodes) {
-            if (node.getFirstChild() != null && node.getFirstChild().getNodeValue() != null) {
-                destinationCounts.merge(node.getFirstChild().getNodeValue(), 1, Integer::sum);
+            String value = MedatadaDOMHelper.fieldText(node);
+            if (value != null) {
+                destinationCounts.merge(value, 1, Integer::sum);
             }
         }
 
         for (Node node : metadata.getFieldNodes(testFieldName)) {
-            if (node.getFirstChild() == null) continue;
-            String occurrence = node.getFirstChild().getNodeValue();
+            String occurrence = MedatadaDOMHelper.fieldText(node);
             if (occurrence == null) continue;
             String translated = null;
             if (!Boolean.TRUE.equals(testValueAsPrefix)) {

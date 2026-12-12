@@ -87,12 +87,15 @@ public class FieldContentRemoveWhiteSpacesTranslateRule extends AbstractTransfor
     public boolean transform(SnapshotMetadata snapshotMetadata, IOAIRecord record, OAIRecordMetadata metadata) {
         boolean wasTransformed = false;
         for (Node node : metadata.getFieldNodes(fieldName)) {
-            Node text = node.getFirstChild();
-            String original = text.getNodeValue();
-            String cleaned = WHITESPACE.matcher(original).replaceAll("");
-            if (cleaned.length() != original.length()) {
-                text.setNodeValue(cleaned);
-                wasTransformed = true;
+            // Whitespace removal is independent for each text or CDATA fragment.
+            for (Node part = node.getFirstChild(); part != null; part = part.getNextSibling()) {
+                if (part.getNodeType() != Node.TEXT_NODE && part.getNodeType() != Node.CDATA_SECTION_NODE) continue;
+                String original = part.getNodeValue();
+                String cleaned = WHITESPACE.matcher(original).replaceAll("");
+                if (!cleaned.equals(original)) {
+                    part.setNodeValue(cleaned);
+                    wasTransformed = true;
+                }
             }
         }
         return wasTransformed;

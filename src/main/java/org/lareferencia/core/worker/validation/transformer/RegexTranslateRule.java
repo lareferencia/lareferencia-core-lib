@@ -21,6 +21,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -124,13 +125,13 @@ public class RegexTranslateRule extends AbstractTransformerRule {
 		// Seed from all original source values before changing the DOM, including later siblings.
 		Set<String> existingValues = new HashSet<>();
 		for (Node node : sourceNodes) {
-			existingValues.add(node.getFirstChild().getNodeValue());
+			existingValues.add(MedatadaDOMHelper.fieldText(node));
 		}
 
 		Pattern pattern = Pattern.compile(regexSearch);
 		boolean wasTransformed = false;
 		for (Node node : sourceNodes) {
-			String value = node.getFirstChild().getNodeValue();
+			String value = MedatadaDOMHelper.fieldText(node);
 			String replacement = pattern.matcher(value).replaceFirst(regexReplace);
 			if (existingValues.add(replacement)) {
 				if (removeMatchingOccurrences) {

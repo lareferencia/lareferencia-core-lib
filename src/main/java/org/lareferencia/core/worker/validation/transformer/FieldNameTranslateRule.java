@@ -21,6 +21,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -100,7 +101,7 @@ public class FieldNameTranslateRule extends AbstractTransformerRule {
 			// System.out.println( metadata.toString() );
 
 			// Agrega instancia target con el contenido a reemplazar
-			String occr = node.getFirstChild().getNodeValue();
+			String occr = MedatadaDOMHelper.fieldText(node);
 			metadata.addFieldOcurrence(this.getTargetFieldName(), occr);
 
 			// System.out.println( metadata.toString() );
