@@ -148,7 +148,7 @@ public abstract class BaseBatchWorker<I, C extends IRunningContext> extends Base
 							processItem(item);
 						} catch (Exception e) {
 							throw new WorkerRuntimeException("Runtime error processing in item: " + item.toString()
-									+ " : " + e.getClass().toString() + "::" + e.getMessage());
+									+ " : " + e.getClass().toString() + "::" + e.getMessage(), e);
 						}
 
 					}
@@ -169,11 +169,18 @@ public abstract class BaseBatchWorker<I, C extends IRunningContext> extends Base
 					recordExecutionFailure(e);
 					onPageFailure(e);
 					this.stop();
-					transactionManager.rollback(transactionStatus);
+                    if (transactionStatus != null && !transactionStatus.isCompleted()) {
+                        try {
+                            transactionManager.rollback(transactionStatus);
+                        } catch (RuntimeException rollbackFailure) {
+                            e.addSuppressed(rollbackFailure);
+                            logger.error("Rollback failed after page processing error", rollbackFailure);
+                        }
+                    }
 
 					if (!shouldSuppressPageExceptionStackTrace(e)) {
 						Thread t = Thread.currentThread();
-						t.getUncaughtExceptionHandler().uncaughtException(t, new WorkerRuntimeException(errorMessage));
+						t.getUncaughtExceptionHandler().uncaughtException(t, new WorkerRuntimeException(errorMessage, e));
 					}
 				}
 

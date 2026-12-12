@@ -56,7 +56,8 @@ public abstract class BaseWorker<C extends IRunningContext> implements IWorker<C
 				|| scheduledFuture != null && scheduledFuture.isCancelled();
 	}
 
-	public final String getExecutionFailure() { return executionFailure; }
+	/** Spring proxies must delegate this read to the worker that recorded the failure. */
+	public String getExecutionFailure() { return executionFailure; }
 
 	protected final void recordExecutionFailure(Throwable failure) { executionFailure = failure.toString(); }
 	protected final void recordExecutionFailure(String failure) { executionFailure = failure; }
