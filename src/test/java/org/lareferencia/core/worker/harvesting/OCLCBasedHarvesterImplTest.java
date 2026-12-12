@@ -39,6 +39,63 @@ import static org.mockito.Mockito.when;
 class OCLCBasedHarvesterImplTest {
 
     @Test
+    void repeated503UsesTheSameBudgetAsOtherRecoverableErrors() throws Exception {
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/oai", exchange -> {
+            requests.incrementAndGet();
+            exchange.getResponseHeaders().add("Retry-After", "0");
+            exchange.sendResponseHeaders(503, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var harvester = createHarvester(null);
+            var events = new java.util.ArrayList<HarvestingEventStatus>();
+            harvester.addEventListener(event -> events.add(event.getStatus()));
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/oai";
+            harvester.harvest(url, null, "oai_dc", "xoai", null, null, null, 3);
+            assertEquals(3, requests.get());
+            assertEquals(List.of(HarvestingEventStatus.ERROR_RETRY, HarvestingEventStatus.ERROR_RETRY,
+                    HarvestingEventStatus.ERROR_FATAL), events);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void cancellationInterruptsTheRetryAfterWait() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/oai", exchange -> {
+            exchange.getResponseHeaders().add("Retry-After", "60");
+            exchange.sendResponseHeaders(503, -1);
+            exchange.close();
+        });
+        server.start();
+        var harvester = createHarvester(null);
+        var retry = new java.util.concurrent.CountDownLatch(1);
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var messages = new java.util.ArrayList<String>();
+            harvester.addEventListener(event -> {
+                messages.add(event.getMessage());
+                if (event.getStatus() == HarvestingEventStatus.ERROR_RETRY) retry.countDown();
+            });
+            var harvest = executor.submit(() -> harvester.harvest("http://127.0.0.1:" + server.getAddress().getPort()
+                    + "/oai", null, "oai_dc", "xoai", null, null, null, 3));
+            assertTrue(retry.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            harvester.stop();
+            harvest.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue(messages.get(0).contains("60000 ms"));
+            assertTrue(messages.get(1).contains("Stop signal"));
+        } finally {
+            harvester.stop();
+            executor.shutdownNow();
+            server.stop(0);
+        }
+    }
+
+    @Test
     @DisplayName("ListRecords without setSpec should keep processing and store null setSpec")
     void listRecordsWithoutSetSpecShouldStoreNullSetSpec() throws Exception {
         OCLCBasedHarvesterImpl harvester = createHarvester(null);
