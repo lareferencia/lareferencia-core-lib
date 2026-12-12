@@ -2,10 +2,17 @@ package org.lareferencia.core.worker.indexing;
 
 import java.time.Instant;
 
+import org.apache.logging.log4j.LogManager;
 import org.lareferencia.core.domain.IndexingResult;
+import org.lareferencia.core.domain.OAIRecord;
 import org.lareferencia.core.domain.SnapshotIndexStatus;
+import org.lareferencia.core.metadata.ISnapshotStore;
+import org.lareferencia.core.metadata.SnapshotMetadata;
 import org.lareferencia.core.repository.validation.ValidationRecord;
 import org.lareferencia.core.service.management.SnapshotIndexingService;
+import org.lareferencia.core.service.management.SnapshotLogService;
+import org.lareferencia.core.service.validation.ValidationManifestStore;
+import org.lareferencia.core.util.IRecordFingerprintHelper;
 import org.lareferencia.core.worker.BaseBatchWorker;
 import org.lareferencia.core.worker.NetworkRunningContext;
 import org.springframework.beans.factory.BeanNameAware;
@@ -17,6 +24,10 @@ import org.springframework.transaction.annotation.Transactional;
 public abstract class BaseIndexerWorker extends BaseBatchWorker<ValidationRecord, NetworkRunningContext>
         implements BeanNameAware {
     @Autowired private SnapshotIndexingService indexingResults;
+    @Autowired protected IRecordFingerprintHelper recordFingerprintHelper;
+    @Autowired protected ISnapshotStore snapshotStore;
+    @Autowired protected SnapshotLogService snapshotLogService;
+    @Autowired private ValidationManifestStore validationManifestStore;
     private String workerBeanName;
     private Long indexingSnapshotId;
     private long indexingGeneration;
@@ -31,6 +42,48 @@ public abstract class BaseIndexerWorker extends BaseBatchWorker<ValidationRecord
         }
         indexingGeneration = indexingResults.generation(snapshotId);
         indexingSnapshotId = snapshotId;
+    }
+
+    /** The SQLite delta describes one parent-to-child transition for this worker. */
+    protected final boolean useDelta(SnapshotMetadata snapshot, String identity) {
+        if (!isIncremental()) return false;
+        String reason = fullRebuildReason(snapshot, identity);
+        if (reason == null) return true;
+        String message = "Full rebuild for " + workerBeanName + " on snapshot " + snapshot.getSnapshotId()
+                + " instead of incremental indexing: " + reason;
+        LogManager.getLogger(getClass()).warn(message);
+        snapshotLogService.addEntry(snapshot.getSnapshotId(), "WARN: " + message);
+        return false;
+    }
+
+    private String fullRebuildReason(SnapshotMetadata snapshot, String identity) {
+        if (identity == null || identity.isBlank()) return "missing Solr record identity";
+        var manifest = validationManifestStore.read(snapshot);
+        if (manifest.isEmpty()) return "missing or unreadable validation manifest";
+        String scope = manifest.get().getScope();
+        if (!"INCREMENTAL".equalsIgnoreCase(scope)) return "validation scope is " + scope;
+
+        Long id = snapshot.getSnapshotId();
+        Long parent = snapshotStore.getPreviousSnapshotId(id);
+        if (parent == null || parent.equals(id)) return "missing or invalid parent snapshot";
+        if (indexingResults.workerStatus(id, workerBeanName) == SnapshotIndexStatus.FAILED) {
+            return "previous attempt on this snapshot failed";
+        }
+        SnapshotIndexStatus status = indexingResults.workerStatus(parent, workerBeanName);
+        if (status != SnapshotIndexStatus.INDEXED) return "parent snapshot " + parent + " has status " + status;
+        return null;
+    }
+
+    /** Use the catalog hash for both the XSLT parameter and fingerprint deletes. */
+    protected final String fingerprint(ValidationRecord record) {
+        return runningContext.getNetwork().getAcronym() + "_" + record.getIdentifierHash();
+    }
+
+    protected final String deleteIdentity(ValidationRecord record, SnapshotMetadata snapshot, String identity) {
+        if ("fingerprint".equalsIgnoreCase(identity)) return fingerprint(record);
+        OAIRecord source = new OAIRecord();
+        source.setIdentifier(record.getIdentifier());
+        return recordFingerprintHelper.getRecordIdValue(source, snapshot, identity);
     }
 
     protected final void indexingCommitted() { committed = true; }

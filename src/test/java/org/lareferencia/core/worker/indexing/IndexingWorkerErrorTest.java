@@ -42,6 +42,7 @@ class IndexingWorkerErrorTest {
             ReflectionTestUtils.setField(worker, "snapshotLogService", mock(SnapshotLogService.class));
             when(store.getMetadata(any(), any())).thenThrow(new IllegalStateException("Metadata unavailable"));
             ValidationRecord record = mock(ValidationRecord.class);
+            when(record.isValid()).thenReturn(true);
             when(record.getIdentifier()).thenReturn("oai:test:1");
             when(record.getPublishedMetadataHash()).thenReturn("metadata-hash");
             worker.processItem(record);

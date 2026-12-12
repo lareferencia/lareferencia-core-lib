@@ -43,7 +43,6 @@ import org.lareferencia.core.embedding.IEmbeddingService;
 import org.lareferencia.core.embedding.chunks.ChunkingService;
 import org.lareferencia.core.metadata.IMDFormatTransformer;
 import org.lareferencia.core.metadata.IMetadataStore;
-import org.lareferencia.core.metadata.ISnapshotStore;
 import org.lareferencia.core.metadata.MDFormatTranformationException;
 import org.lareferencia.core.metadata.MDFormatTransformerService;
 import org.lareferencia.core.metadata.MDTransformerParameterSetter;
@@ -53,10 +52,7 @@ import org.lareferencia.core.metadata.SnapshotMetadata;
 import org.lareferencia.core.repository.validation.ValidationDatabaseManager;
 import org.lareferencia.core.repository.validation.ValidationRecord;
 import org.lareferencia.core.repository.validation.ValidationRecordPaginator;
-import org.lareferencia.core.service.management.SnapshotLogService;
-import org.lareferencia.core.service.validation.ValidationManifestStore;
 import org.lareferencia.core.util.date.DateHelper;
-import org.lareferencia.core.util.IRecordFingerprintHelper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
@@ -85,19 +81,10 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 	private static Logger logger = LogManager.getLogger(SemanticIndexerWorker.class);
 
 	@Autowired
-	private ISnapshotStore snapshotStore;
-
-	@Autowired
 	private IMetadataStore metadataStore;
 
 	@Autowired
 	private ValidationDatabaseManager dbManager;
-
-	@Autowired
-	private IRecordFingerprintHelper recordFingerprintHelper;
-
-	@Autowired
-	private SnapshotLogService snapshotLogService;
 
 	@Autowired
 	private MDFormatTransformerService metadataTransformerService;
@@ -118,7 +105,6 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 
 	private Long snapshotId;
 	private SnapshotMetadata snapshotMetadata;
-	@Autowired private ValidationManifestStore validationManifestStore;
 	private boolean useIncrementalDelta;
 	private int embeddedRecordsCount = 0;
 	private int emptyRecordsCount = 0;
@@ -235,8 +221,9 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 	public void processItem(ValidationRecord record) {
 
 		try {
-			if (useIncrementalDelta && (record.isDeleted() || !record.isValid())) {
-				removeIndexedRecord(record);
+			// Full rebuilds already removed these documents. Tombstones may have no XML.
+			if (record.isDeleted() || !record.isValid()) {
+				if (useIncrementalDelta) removeIndexedRecord(record);
 				return;
 			}
 			OAIRecordMetadata metadata = new OAIRecordMetadata(record.getIdentifier(),
@@ -250,19 +237,11 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 
 			setTransformerParameters(record, metadata);
 
-			if (record.isValid()) {
-				Document transformedDoc = metadataTransformer.transform(metadata.getDOMDocument());
-				SolrInputDocument solrDoc = SolrDocuments.fromXml(transformedDoc);
+			Document transformedDoc = metadataTransformer.transform(metadata.getDOMDocument());
+			SolrInputDocument solrDoc = SolrDocuments.fromXml(transformedDoc);
+			enrichRecordWithEmbedding(solrDoc, metadata);
+			documentsToBeIndexed.add(solrDoc);
 
-				enrichRecordWithEmbedding(solrDoc, metadata);
-				documentsToBeIndexed.add(solrDoc);
-				logger.debug(MessageFormat.format("Transformed record to be indexed: {0} :: {1}", record.getIdentifierHash(),
-						record.getIdentifier()));
-
-			} else {
-				logger.debug(MessageFormat.format("Record not indexed: {0} :: {1} :: {2}", record.getIdentifierHash(),
-						record.getIdentifier(), record.isValid()));
-			}
 		} catch (MDFormatTranformationException e) {
 			logError(
 					MessageFormat.format("Index::RecordID:{0} oai_id:{1} transformation Error xslt with the schema: {2} :: {3}",
@@ -351,16 +330,13 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 		}
 		if (executeIndexing) beginIndexing(snapshotId);
 		snapshotMetadata = snapshotStore.getSnapshotMetadata(snapshotId);
-		useIncrementalDelta = isIncremental() && solrRecordIDValue != null && !solrRecordIDValue.isBlank()
-				&& validationManifestStore.read(snapshotMetadata)
-				.map(f -> "INCREMENTAL".equalsIgnoreCase(f.getScope())).orElse(false);
-		if (isIncremental() && !useIncrementalDelta) logger.warn("Incremental identity or validation scope is missing; rebuilding index fully");
+		useIncrementalDelta = useDelta(snapshotMetadata, solrRecordIDValue);
 		return true;
 	}
 
 	private boolean prepareForIndexing() {
-		logger.debug(MessageFormat.format("Full semantic indexing ({0}): {1}", this.targetSchemaName, snapshotId));
-		logInfo(MessageFormat.format("Full semantic indexing: {0}({1})", runningContext.toString(), this.targetSchemaName));
+		String mode = useIncrementalDelta ? "Incremental semantic indexing" : "Full semantic indexing";
+		logInfo(MessageFormat.format("{0}: {1}({2})", mode, runningContext.toString(), this.targetSchemaName));
 		logInfo(MessageFormat.format("Embedding API: {0} | Model: {1} | Title field: {2} | Abstract field: {3} | Vector field: {4} | MultiValued vector: {5}",
 				embeddingApiUrl, embeddingModel, titleFieldForEmbedding, abstractFieldForEmbedding, vectorFieldName, useMultiValuedVector));
 
@@ -426,8 +402,7 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 	}
 
 	private void setTransformerParameters(ValidationRecord record, OAIRecordMetadata metadata) {
-		metadataTransformer.setParameter("fingerprint",
-				MessageFormat.format("{0}_{1}", runningContext.getNetwork().getAcronym(), record.getIdentifierHash()));
+		metadataTransformer.setParameter("fingerprint", fingerprint(record));
 		metadataTransformer.setParameter("identifier", record.getIdentifier());
 		OAIRecord identityRecord = new OAIRecord();
 		identityRecord.setIdentifier(record.getIdentifier());
@@ -438,7 +413,7 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 			metadataTransformer.setParameter("timestamp", DateHelper.getDateTimeMachineString(record.getDatestamp()));
 		}
 
-		metadataTransformer.setParameter("deleted", Boolean.valueOf(!record.isValid()).toString());
+		metadataTransformer.setParameter("deleted", "false");
 		metadataTransformer.setParameter("metadata", metadata.toString());
 	}
 
@@ -495,9 +470,7 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 
 	/** Remove the old Solr document when an incremental change makes a record ineligible. */
 	private void removeIndexedRecord(ValidationRecord record) throws IOException, SolrServerException {
-		OAIRecord identityRecord = new OAIRecord();
-		identityRecord.setIdentifier(record.getIdentifier());
-		String value = recordFingerprintHelper.getRecordIdValue(identityRecord, snapshotMetadata, solrRecordIDValue);
+		String value = deleteIdentity(record, snapshotMetadata, solrRecordIDValue);
 		solrClient.deleteByQuery(solrRecordIDField + ":" + ClientUtils.escapeQueryChars(value));
 	}
 

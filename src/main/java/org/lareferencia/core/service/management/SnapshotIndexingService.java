@@ -1,6 +1,8 @@
 package org.lareferencia.core.service.management;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
 
 import org.lareferencia.core.domain.IndexingResult;
 import org.lareferencia.core.domain.SnapshotIndexingResults;
@@ -30,6 +32,33 @@ public class SnapshotIndexingService {
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
     public long generation(Long snapshotId) {
         return read(snapshotId, false).generation();
+    }
+
+    /** A legacy summary cannot prove that a particular indexer ran. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public SnapshotIndexStatus workerStatus(Long snapshotId, String worker) {
+        SnapshotIndexingResults state = find(snapshotId, false);
+        IndexingResult result = state == null ? null : state.results().get(worker);
+        return result == null ? SnapshotIndexStatus.UNKNOWN : result.status();
+    }
+
+    /**
+     * Commit invalidation before sending the delete. A retry of the latest snapshot
+     * checks its parent, while the next snapshot will check the latest one.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void invalidateForUnindex(Long snapshotId, Long parentId, Set<String> workers) {
+        if (parentId != null && !parentId.equals(snapshotId)) removeSuccesses(parentId, workers);
+        removeSuccesses(snapshotId, workers);
+    }
+
+    private void removeSuccesses(Long snapshotId, Set<String> workers) {
+        SnapshotIndexingResults state = find(snapshotId, true);
+        if (state == null) return;
+        var remaining = new HashMap<>(state.results());
+        boolean changed = remaining.entrySet().removeIf(entry ->
+                workers.contains(entry.getKey()) && entry.getValue().status() == SnapshotIndexStatus.INDEXED);
+        if (changed) write(snapshotId, new SnapshotIndexingResults(state.generation(), remaining));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -62,10 +91,16 @@ public class SnapshotIndexingService {
     }
 
     private SnapshotIndexingResults read(Long snapshotId, boolean lock) {
+        SnapshotIndexingResults state = find(snapshotId, lock);
+        if (state == null) throw new IllegalArgumentException("Snapshot not found: " + snapshotId);
+        return state;
+    }
+
+    private SnapshotIndexingResults find(Long snapshotId, boolean lock) {
         List<?> rows = entityManager.createNativeQuery("select cast(indexing_results as text) from networksnapshot"
                 + " where id = :id" + (lock ? " for update" : ""))
                 .setParameter("id", snapshotId).getResultList();
-        if (rows.isEmpty()) throw new IllegalArgumentException("Snapshot not found: " + snapshotId);
+        if (rows.isEmpty()) return null;
         if (rows.get(0) == null) return SnapshotIndexingResults.empty();
         try {
             return mapper.readValue(rows.get(0).toString(), SnapshotIndexingResults.class);

@@ -21,12 +21,19 @@
 
 package org.lareferencia.core.worker.indexing;
 
+import java.util.HashSet;
+import java.util.Map;
+
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.solr.client.solrj.SolrQuery;
-import org.lareferencia.core.worker.solr.RunningSolrException;
+import org.lareferencia.core.metadata.ISnapshotStore;
+import org.lareferencia.core.service.management.SnapshotIndexingService;
 import org.lareferencia.core.worker.NetworkRunningContext;
 import org.lareferencia.core.worker.solr.BaseSolrWorker;
+import org.lareferencia.core.worker.solr.RunningSolrException;
+import org.springframework.beans.factory.annotation.Autowired;
+
 import lombok.Getter;
 import lombok.Setter;
 
@@ -39,6 +46,12 @@ import lombok.Setter;
  * @author LA Referencia Team
  */
 public class FullUnindexerWorker extends BaseSolrWorker<NetworkRunningContext> {
+
+    @Autowired private ISnapshotStore snapshotStore;
+    @Autowired private SnapshotIndexingService indexingResults;
+
+    // Frontend and semantic indexers can publish to the same Solr core.
+    @Setter private Map<String, String> indexerUrls = Map.of();
 
     private static Logger logger = LogManager.getLogger(FullUnindexerWorker.class);
 
@@ -77,11 +90,26 @@ public class FullUnindexerWorker extends BaseSolrWorker<NetworkRunningContext> {
                 logger.warn("No documents match {} in {}. Check this worker's Solr URL against the indexer and VuFind.",
                         networkQuery, getSolrUrl());
             }
+            invalidateIndexers();
             deleteByField(solrNetworkIDField, acronym);
         } catch (Exception exception) {
             throw new RunningSolrException("Unindex failed: target=" + getSolrUrl()
                     + " query=" + networkQuery + " :: " + exception.getMessage());
         }
+    }
+
+    private void invalidateIndexers() {
+        if (indexerUrls.isEmpty()) return; // Legacy profiles without incremental indexers.
+        Long snapshotId = snapshotStore.findLastGoodKnownSnapshot(runningContext.getNetwork());
+        if (snapshotId == null) return;
+        var workers = new HashSet<String>();
+        indexerUrls.forEach((worker, url) -> {
+            if (getSolrUrl().equals(url.trim())) workers.add(worker);
+        });
+        // An installation override may point the delete worker at a different URL.
+        if (workers.isEmpty()) workers.addAll(indexerUrls.keySet());
+        indexingResults.invalidateForUnindex(snapshotId, snapshotStore.getPreviousSnapshotId(snapshotId), workers);
+        logger.info("Invalidated Solr indexing results for snapshot {} and its parent: {}", snapshotId, workers);
     }
 
     @Override

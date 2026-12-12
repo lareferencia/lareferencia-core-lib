@@ -171,6 +171,8 @@ public abstract class BaseSolrWorker<C extends IRunningContext> extends BaseWork
             postRun();
             status = "Completed";
         } catch (RunningSolrException e) {
+            // TaskManager reads the execution failure separately from the progress label.
+            recordExecutionFailure(e);
             status = "Failed: " + e.getMessage();
             logger.error("WORKER: ERROR " + getName() + " Solr Exception occurred: " + e.getMessage());
         }
