@@ -23,8 +23,10 @@ package org.lareferencia.core.worker.indexing;
 import java.io.IOException;
 import java.text.NumberFormat;
 import java.sql.SQLException;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -123,6 +125,7 @@ public class IndexerWorker extends BaseIndexerWorker {
 	private Map<String, List<String>> contentFiltersByFieldName = null;
 
 	private StringBuffer stringBuffer;
+	private final Set<String> withdrawnHandles = new LinkedHashSet<>();
 
 	NumberFormat percentajeFormat = NumberFormat.getPercentInstance();
 
@@ -152,6 +155,7 @@ public class IndexerWorker extends BaseIndexerWorker {
 	public void preRun() {
 		// Empty incremental runs never call prePage; reset state for every execution.
 		stringBuffer = new StringBuffer();
+		withdrawnHandles.clear();
 
 		if (executeDeletion && !executeIndexing) {
 			unindexNetwork(solrClient, solrNetworkIDField);
@@ -219,6 +223,7 @@ public class IndexerWorker extends BaseIndexerWorker {
 
 	public void prePage() {
 		stringBuffer = new StringBuffer();
+		withdrawnHandles.clear();
 	}
 
 	public void processItem(ValidationRecord record) {
@@ -311,6 +316,10 @@ public class IndexerWorker extends BaseIndexerWorker {
 	}
 
 	protected void flushPage() throws IOException, SolrServerException {
+		if (!withdrawnHandles.isEmpty()) {
+			OaiDeletedHeaders.appendTo(stringBuffer, solrClient, runningContext.getNetwork().getAcronym(), withdrawnHandles);
+			withdrawnHandles.clear();
+		}
 		if (stringBuffer != null && stringBuffer.length() > 0) {
 			sendUpdateToSolr("<add>" + stringBuffer + "</add>");
 			stringBuffer.setLength(0);
@@ -350,6 +359,13 @@ public class IndexerWorker extends BaseIndexerWorker {
 
 	/******************* Auxiliares ********** */
 	private void removeIndexedRecord(ValidationRecord record) throws IOException, SolrServerException {
+		// Only the standard OAI provider has the stored fields needed for transient deletions.
+		if (indexDeletedRecords && "provider".equals(targetSchemaName)
+				&& "item.handle".equals(solrRecordIDField) && "identifier".equalsIgnoreCase(solrRecordIDValue)
+				&& "item.collections".equals(solrNetworkIDField)) {
+			withdrawnHandles.add(record.getIdentifier());
+			return;
+		}
 		String value = deleteIdentity(record, snapshotMetadata, solrRecordIDValue);
 		solrClient.deleteByQuery(solrRecordIDField + ":" + ClientUtils.escapeQueryChars(value));
 	}
