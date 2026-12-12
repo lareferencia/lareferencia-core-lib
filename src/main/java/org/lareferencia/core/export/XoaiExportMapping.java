@@ -107,13 +107,17 @@ public final class XoaiExportMapping {
                     if (!rule.get("occurrenceStart").isTextual() || !rule.get("occurrenceStart").asText().matches("[A-Za-z_][A-Za-z0-9_-]*"))
                         throw new IllegalArgumentException("occurrenceStart must be a field name");
                     rule.path("fields").elements().forEachRemaining(field -> {
-                        if (field.has("forEach") || !field.path("select").asText().matches(":[A-Za-z_][A-Za-z0-9_-]*"))
-                            throw new IllegalArgumentException("occurrenceStart requires direct :field selectors");
+                        JsonNode selector = field.path("select");
+                        Iterable<JsonNode> paths = selector.isArray() ? selector : List.of(selector);
+                        for (JsonNode path : paths) {
+                            if (!path.asText().startsWith(":"))
+                                throw new IllegalArgumentException("occurrenceStart requires direct :field selectors");
+                        }
                     });
                 }
             } else {
                 allowed(rule, Set.of("select", "type", "many", "normalize", "unique", "maxLength", "excludePrefixes", "prefixDelimiters"));
-                expression(rule.path("select"), false);
+                expressions(rule.path("select"), false);
                 if (!Set.of("string", "integer", "boolean").contains(rule.path("type").asText()))
                     throw new IllegalArgumentException("Unsupported type");
                 for (String key : List.of("many", "unique"))

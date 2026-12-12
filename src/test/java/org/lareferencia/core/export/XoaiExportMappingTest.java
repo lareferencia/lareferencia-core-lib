@@ -57,6 +57,38 @@ class XoaiExportMappingTest {
             """), new XoaiExportMapping(specification).project(XML).path("ids"));
     }
 
+    @Test void simpleSelectUnionsNodesBeforeValueDeduplicationAndCardinality() throws Exception {
+        var projection = mapping("""
+            {"all":{"select":["dc.identifier.uri","dc.identifier.*","dc.identifier"],"type":"string"},
+             "unique":{"select":["dc.identifier.*","dc.identifier"],"type":"string","unique":true},
+             "one":{"select":["dc.missing","dc.identifier.dark"],"type":"string","many":false}}
+            """);
+        var result = projection.project(XML);
+        assertEquals(ExportJson.JSON.readTree("[\"parent\",\"ark:/123\",\"ark:/123\"]"), result.get("all"));
+        assertEquals(ExportJson.JSON.readTree("[\"parent\",\"ark:/123\"]"), result.get("unique"));
+        assertEquals("ark:/123", result.get("one").textValue());
+
+        var scalar = mapping("""
+            {"x":{"select":["dc.identifier","dc.identifier.dark"],"type":"string","many":false}}
+            """);
+        assertThrows(IllegalArgumentException.class, () -> scalar.project(XML));
+    }
+
+    @Test void selectListsValidateEachPathInItsContext() throws Exception {
+        for (String invalid : java.util.List.of("[]", "[\"dc.title\",\"dc.title\"]",
+                "[\"dc.title\",42]", "[\"dc.title\",\"bad/selector\"]")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> mapping("{\"x\":{\"select\":" + invalid + ",\"type\":\"string\"}}"), invalid);
+        }
+        String groups = """
+            {"titles":{"forEach":"dc.title.*","occurrenceStart":"value",
+                       "fields":{"details":{"select":[":language",":value"],"type":"string"}}}}
+            """;
+        assertEquals(ExportJson.JSON.readTree("[\" Title \",\"en\"]"),
+                mapping(groups).project(XML).at("/titles/0/details"));
+        assertThrows(IllegalArgumentException.class, () -> mapping(groups.replace(":language", "child:language")));
+    }
+
     @Test void invalidMappingsAndRecordErrorsAreDistinct() throws Exception {
         assertThrows(IllegalArgumentException.class, () -> mapping("{\"x\":{\"select\":\"dc.'bad\",\"type\":\"string\"}}"));
         assertThrows(IllegalArgumentException.class, () -> mapping("{\"x\":{\"select\":\"dc.title\",\"type\":\"decimal\"}}"));
