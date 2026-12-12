@@ -65,6 +65,22 @@ public class ImportEnrichments extends AbstractTransformerRule {
 
     private static boolean blank(String text) { return text == null || text.isBlank(); }
 
+    /** Reject obsolete keys by presence, including empty arrays and mixed-format rules. */
+    public static void rejectLegacyProperties(JsonNode configuration, String profileName, String ruleName) {
+        var obsolete = new ArrayList<String>();
+        for (String key : List.of("mappings", "groups")) {
+            if (configuration.has(key)) obsolete.add(key);
+        }
+        if (obsolete.isEmpty()) return;
+        String profile = blank(profileName) ? "(unnamed draft)" : profileName;
+        String rule = blank(ruleName) ? "ImportEnrichments" : ruleName;
+        String keys = String.join(", ", obsolete);
+        throw new RuleConfigurationException("ENRICHMENT_LEGACY_FORMAT", "fields",
+                "Profile '" + profile + "', rule '" + rule + "' (ImportEnrichments) contains obsolete " + keys
+                        + ". Replace it with fields and specify a producer for each entry.",
+                Map.of("profile", profile, "rule", rule, "keys", keys));
+    }
+
     @Override
     public void validateConfiguration() {
         if (blank(filename) || !filename.matches("[^/\\\\]+") || filename.equals(".") || filename.equals(".."))

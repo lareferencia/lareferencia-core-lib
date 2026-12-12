@@ -18,12 +18,36 @@ import static org.junit.jupiter.api.Assertions.*;
 class ImportEnrichmentsTest {
     @TempDir Path dir;
 
-    @Test void rejectsObsoleteConfiguration() {
-        var rule = new RuleSerializer().deserializeTransformerFromJsonString("""
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "\"mappings\": []",
+            "\"groups\": null",
+            "\"mappings\": [], \"groups\": []",
+            "\"fields\": [{\"source\": \"dc.subject.area\", \"producer\": \"ford\"}], \"mappings\": []"
+    })
+    void rejectsObsoletePropertiesEvenInMixedConfigurations(String properties) {
+        String json = """
             {"@class":"org.lareferencia.core.worker.validation.transformer.ImportEnrichments",
-             "filename":"edition.sqlite","mappings":[{"producer":"ford","source":"dc.subject.area"}]}
-            """);
-        assertNull(rule);
+             "filename":"edition.sqlite",%s}
+            """.formatted(properties);
+        var error = assertThrows(org.lareferencia.core.worker.validation.RuleConfigurationException.class,
+                () -> new RuleSerializer().deserializeTransformerFromJsonString(json, "Regional", "Add subjects"));
+        assertEquals("ENRICHMENT_LEGACY_FORMAT", error.getCode());
+        assertEquals("Regional", error.getParameters().get("profile"));
+        assertEquals("Add subjects", error.getParameters().get("rule"));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullAndEmptySource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"  "})
+    void requiresAnExplicitProducerForEveryField(String producer) {
+        var field = new ImportEnrichments.EnrichmentField();
+        field.setSource("dc.subject.area");
+        field.setProducer(producer);
+        var rule = new ImportEnrichments();
+        rule.setFilename("edition.sqlite");
+        rule.setFields(List.of(field));
+        assertThrows(IllegalArgumentException.class, rule::validateConfiguration);
     }
 
     @Test void publishesAnOptionalNumericConditionInTheFieldSchema() {
@@ -64,7 +88,7 @@ class ImportEnrichmentsTest {
     }
 
     @Test void appliesPublishedFieldsByStoredIdentity() throws Exception {
-        Path file = dir.resolve("edition.sqlite");
+        Path file = Files.createDirectories(dir.resolve("PY/enrichments")).resolve("edition.sqlite");
         try (var db = DriverManager.getConnection("jdbc:sqlite:" + file);
              var statement = db.createStatement();
              var fixture = getClass().getResourceAsStream("/enrichment/edition.sql")) {
@@ -97,6 +121,15 @@ class ImportEnrichmentsTest {
             assertFalse(rule.transform(null, record, xml));
             assertTrue(edition.read("missing").isEmpty());
         }
+        var snapshot = new org.lareferencia.core.metadata.SnapshotMetadata();
+        var network = new org.lareferencia.core.domain.Network();
+        network.setAcronym("PY");
+        snapshot.setNetwork(network);
+        var previewXml = new OAIRecordMetadata("id", "<metadata/>");
+        previewXml.addFieldOcurrence(value.getSource(), "existing");
+        rule.preview(dir, snapshot, record, previewXml);
+        // Both producers publish this field. Preview and runtime must both exclude the other producer's X.
+        assertEquals(xml.toString(), previewXml.toString());
         assertThrows(Exception.class, () -> new SQLiteEnrichmentEdition(file, "BR"));
         try (var db = DriverManager.getConnection("jdbc:sqlite:" + file); var sql = db.createStatement()) {
             sql.executeUpdate("UPDATE package SET variant='processed'");

@@ -157,7 +157,8 @@ public class ValidationService {
 		for (TransformerRule trule : trules) {
 			
 			try {
-				ITransformerRule rule = serializer.deserializeTransformerFromJsonString(trule.getJsonserialization());
+				ITransformerRule rule = serializer.deserializeTransformerFromJsonString(
+                        trule.getJsonserialization(), tmodel.getName(), trule.getName());
 				rule.setRuleId(trule.getId());
 				transformer.getRules().add(rule);			
 			}

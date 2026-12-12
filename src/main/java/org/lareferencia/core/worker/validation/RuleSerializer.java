@@ -21,6 +21,7 @@
 package org.lareferencia.core.worker.validation;
 
 import java.io.IOException;
+import org.lareferencia.core.worker.validation.transformer.ImportEnrichments;
 
 
 import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
@@ -179,25 +180,28 @@ public class RuleSerializer {
 	 * @return the deserialized transformer rule, or null if deserialization fails
 	 */
 	public ITransformerRule deserializeTransformerFromJsonString(String jsonString) {
+        return deserializeTransformerFromJsonString(jsonString, null, null);
+    }
 
-		try {
-			AbstractTransformerRule rule = mapper.readValue(RuleTypeAliases.resolve(jsonString), AbstractTransformerRule.class);
-			rule.validateConfiguration();
+    /** Profile and rule names identify the configuration to repair in a stored profile or draft. */
+    public ITransformerRule deserializeTransformerFromJsonString(String jsonString, String profileName, String ruleName) {
+        try {
+            var node = mapper.readTree(jsonString);
+            boolean renamed = RuleTypeAliases.normalize(node);
+            if (ImportEnrichments.class.getName().equals(node.path("@class").asText())) {
+                ImportEnrichments.rejectLegacyProperties(node, profileName, ruleName);
+            }
+            // Preserve the submitted JSON for extensions unless a historical class name was resolved.
+            var rule = mapper.readValue(renamed ? mapper.writeValueAsString(node) : jsonString, AbstractTransformerRule.class);
+            rule.validateConfiguration();
             autowireIfPossible(rule);
-			return rule;
-		} catch (JsonParseException e) {
+            return rule;
+        } catch (IOException e) {
+            e.printStackTrace();
+            return null;
+        }
+    }
 
-			e.printStackTrace();
-		} catch (JsonMappingException e) {
-
-			e.printStackTrace();
-		} catch (IOException e) {
-
-			e.printStackTrace();
-		}
-
-		return null;
-	}
 
 	private void autowireIfPossible(Object rule) {
 		if (rule == null || autowireCapableBeanFactory == null) {

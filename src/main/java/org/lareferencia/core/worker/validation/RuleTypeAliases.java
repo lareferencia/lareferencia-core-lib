@@ -68,7 +68,7 @@ public final class RuleTypeAliases {
         return normalize(root) ? MAPPER.writeValueAsString(root) : json;
     }
 
-    private static boolean normalize(JsonNode node) {
+    static boolean normalize(JsonNode node) {
         boolean changed = false;
         if (node instanceof ObjectNode object && object.path("@class").isTextual()) {
             String name = object.get("@class").textValue();

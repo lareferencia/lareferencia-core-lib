@@ -200,7 +200,7 @@ public class ValidationWorker extends BaseIteratorWorker<OAIRecord, NetworkRunni
                 prepareEditions(transformer);
                 prepareEditions(secondaryTransformer);
             } catch (Exception e) {
-                throw new IllegalStateException("Cannot initialize transformers for " + snapshotMetadata.getNetwork().getAcronym(), e);
+                throw new IllegalStateException("Cannot initialize transformers for " + snapshotMetadata.getNetwork().getAcronym() + ": " + e.getMessage(), e);
             }
             currentFingerprint = computeValidatorFingerprint();
             reusingValidationDatabase = tryReuseParentValidation(currentFingerprint);

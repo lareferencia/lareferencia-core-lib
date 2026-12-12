@@ -183,13 +183,43 @@ class IncrementalValidationLifecycleTest {
         assertEquals(SnapshotStatus.VALID,states.get(2L)); assertEquals("FULL",manifests.read(child).orElseThrow().getScope());
         verify(snapshots).updateValidationCounts(2L,1,0);
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void obsoleteEnrichmentStopsBeforeReadingRecords(boolean secondary) {
+        var profile = new org.lareferencia.core.domain.Transformer();
+        profile.setName("Regional standards");
+        var rule = new org.lareferencia.core.domain.TransformerRule();
+        rule.setName("Copy licenses");
+        rule.setRunorder(1);
+        rule.setJsonserialization("""
+            {"@class":"org.lareferencia.core.worker.validation.transformer.ImportEnrichments",
+             "filename":"edition.sqlite","fields":[{"producer":"rights","source":"dc.rights.license"}],
+             "groups":[]}
+            """);
+        profile.getRules().add(rule);
+        if (secondary) network.setSecondaryTransformer(profile);
+        else network.setTransformer(profile);
+        var service = new ValidationService();
+        field(service, "serializer", new RuleSerializer());
+        field(worker, "validationManager", service);
+        var recordStore = mock(IMetadataStore.class);
+        field(worker, "metadataStoreService", recordStore);
+        var failure = assertThrows(IllegalStateException.class, worker::run);
+        for (String expected : List.of("Regional standards", "Copy licenses", "groups", "fields", "producer")) {
+            assertTrue(failure.getMessage().contains(expected), failure.getMessage());
+        }
+        assertEquals(SnapshotStatus.VALIDATION_FINISHED_ERROR, states.get(2L));
+        verifyNoInteractions(recordStore);
+        verify(statistics, never()).initializeValidationForSnapshot(any());
+    }
+
     @Test void replacingEditionReprocessesInheritedCatalogRecord() throws Exception {
         var model = new org.lareferencia.core.domain.Transformer();
         var rule = new org.lareferencia.core.domain.TransformerRule();
         rule.setRunorder(1);
         rule.setJsonserialization("""
             {"@class":"org.lareferencia.core.worker.validation.transformer.ImportEnrichments",
-             "filename":"rights.sqlite","mappings":[{"source":"dc.rights.license_l2","producer":"rights"}]}
+             "filename":"rights.sqlite","fields":[{"source":"dc.rights.license_l2","producer":"rights"}]}
             """);
         model.getRules().add(rule);
         network.setTransformer(model);
