@@ -191,12 +191,6 @@ public class IndexerWorker extends BaseIndexerWorker {
 
 				prepareIndex();
 
-				if (!useIncrementalDelta) {
-					logger.debug("Executing index deletion: " + runningContext.getNetwork().getAcronym());
-				logInfo("Executing index deletion: " + runningContext.toString() + " (" + this.targetSchemaName + ")");
-				delete(runningContext.getNetwork().getAcronym());
-				}
-
 				String mode = useIncrementalDelta ? "Incremental indexing" : "Full indexing";
 				logger.debug(mode + " (" + this.targetSchemaName + "): " + snapshotId);
 				logInfo(mode + ": " + runningContext.toString() + "(" + this.targetSchemaName + ")");
@@ -224,6 +218,12 @@ public class IndexerWorker extends BaseIndexerWorker {
 						MDTransformerParameterSetter.setParametersFromMap(metadataTransformer, "attr_",
 								runningContext.getNetwork().getAttributes());
 
+					if (!useIncrementalDelta) {
+						paginator.verifyReadable();
+						if (isCancellationRequested()) return;
+						logInfo("Replacing network documents for " + targetSchemaName);
+						delete(runningContext.getNetwork().getAcronym());
+					}
 				} catch (MDFormatTranformationException e) {
 					logError("Metadata transformation configuration ERROR at indexing: " + runningContext.toString()
 							+ " " + runningContext.getNetwork().getMetadataStoreSchema() + " >> " + targetSchemaName
@@ -248,10 +248,7 @@ public class IndexerWorker extends BaseIndexerWorker {
 
 		try {
 			if (useIncrementalDelta && (record.isDeleted() || !record.isValid())) {
-				OAIRecord identityRecord = new OAIRecord();
-				identityRecord.setIdentifier(record.getIdentifier());
-				String value = recordFingerprintHelper.getRecordIdValue(identityRecord, snapshotMetadata, solrRecordIDValue);
-				this.sendUpdateToSolr("<delete><query>" + solrRecordIDField + ":" + ClientUtils.escapeQueryChars(value) + "</query></delete>");
+				removeIndexedRecord(record);
 				return;
 			}
 
@@ -281,8 +278,10 @@ public class IndexerWorker extends BaseIndexerWorker {
 
 				}
 
-				if (!allowIndexing) // si no pertenece al conjunto de este indexador entonces debe ser rechazado
+				if (!allowIndexing) {
+					if (useIncrementalDelta) removeIndexedRecord(record);
 					return;
+				}
 
 			} // end of content filtering
 
@@ -395,6 +394,13 @@ public class IndexerWorker extends BaseIndexerWorker {
 	}
 
 	/******************* Auxiliares ********** */
+	private void removeIndexedRecord(ValidationRecord record) throws IOException, SolrServerException {
+		OAIRecord identityRecord = new OAIRecord();
+		identityRecord.setIdentifier(record.getIdentifier());
+		String value = recordFingerprintHelper.getRecordIdValue(identityRecord, snapshotMetadata, solrRecordIDValue);
+		solrClient.deleteByQuery(solrRecordIDField + ":" + ClientUtils.escapeQueryChars(value));
+	}
+
 	private void error() {
 		this.stop();
 	}

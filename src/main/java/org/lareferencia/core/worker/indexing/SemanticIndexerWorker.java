@@ -200,6 +200,10 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 
 	@Override
 	public void preRun() {
+		embeddedRecordsCount = 0;
+		emptyRecordsCount = 0;
+		failedEmbeddingsCount = 0;
+		documentsToBeIndexed = null;
 		if (isDeletionOnlyMode()) {
 			handleDeletionOnly();
 			return;
@@ -213,7 +217,13 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 			return;
 		}
 
-		setupPaginator();
+		ValidationRecordPaginator paginator = setupPaginator();
+		if (!useIncrementalDelta) {
+			paginator.verifyReadable();
+			if (isCancellationRequested()) return;
+			logInfo("Replacing network documents for " + targetSchemaName);
+			delete(runningContext.getNetwork().getAcronym());
+		}
 	}
 
 	@Override
@@ -226,16 +236,14 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 
 		try {
 			if (useIncrementalDelta && (record.isDeleted() || !record.isValid())) {
-				OAIRecord identityRecord = new OAIRecord();
-				identityRecord.setIdentifier(record.getIdentifier());
-				String value = recordFingerprintHelper.getRecordIdValue(identityRecord, snapshotMetadata, solrRecordIDValue);
-				solrClient.deleteByQuery(solrRecordIDField + ":" + ClientUtils.escapeQueryChars(value));
+				removeIndexedRecord(record);
 				return;
 			}
 			OAIRecordMetadata metadata = new OAIRecordMetadata(record.getIdentifier(),
 					metadataStore.getMetadata(snapshotMetadata, record.getPublishedMetadataHash()));
 
 			if (!passesContentFilter(metadata)) {
+				if (useIncrementalDelta) removeIndexedRecord(record);
 				logger.debug(MessageFormat.format("Record does not pass content filter: {0}", record.getIdentifier()));
 				return;
 			}
@@ -276,6 +284,7 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 		if (documentsToBeIndexed != null && !documentsToBeIndexed.isEmpty()) {
 			try {
 				solrClient.add(documentsToBeIndexed);
+				documentsToBeIndexed.clear();
 			} catch (SolrServerException e) {
 				logError(
 						MessageFormat.format("Issues whe connecting to SOLR: {0}: {1}", runningContext.toString(), e.getMessage()));
@@ -313,7 +322,7 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 			logInfo(MessageFormat.format("Indexed documents in {0}::{1} = {2}", runningContext.getNetwork().getAcronym(),
 					this.targetSchemaName, this.queryForNetworkDocumentCount(runningContext.getNetwork().getAcronym())));
 			logInfo(MessageFormat.format("Embedding stats: Success: {0} | Empty: {1} | Failed: {2}",
-					(embeddedRecordsCount - (failedEmbeddingsCount + emptyRecordsCount)), emptyRecordsCount,
+					(embeddedRecordsCount - failedEmbeddingsCount), emptyRecordsCount,
 					failedEmbeddingsCount));
 
 		} catch (SolrServerException | IOException e) {
@@ -350,13 +359,6 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 	}
 
 	private boolean prepareForIndexing() {
-		if (!useIncrementalDelta) {
-			logger.debug(MessageFormat.format("Executing index deletion: {0}", runningContext.getNetwork().getAcronym()));
-		logInfo(
-				MessageFormat.format("Executing index deletion: {0} ({1})", runningContext.toString(), this.targetSchemaName));
-			delete(runningContext.getNetwork().getAcronym());
-		}
-
 		logger.debug(MessageFormat.format("Full semantic indexing ({0}): {1}", this.targetSchemaName, snapshotId));
 		logInfo(MessageFormat.format("Full semantic indexing: {0}({1})", runningContext.toString(), this.targetSchemaName));
 		logInfo(MessageFormat.format("Embedding API: {0} | Model: {1} | Title field: {2} | Abstract field: {3} | Vector field: {4} | MultiValued vector: {5}",
@@ -389,10 +391,11 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 		}
 	}
 
-	private void setupPaginator() {
+	private ValidationRecordPaginator setupPaginator() {
 		ValidationRecordPaginator paginator = new ValidationRecordPaginator(snapshotMetadata, dbManager, useIncrementalDelta);
 		paginator.setPageSize(getPageSize());
 		this.setPaginator(paginator);
+		return paginator;
 	}
 
 	private boolean passesContentFilter(OAIRecordMetadata metadata) {
@@ -488,6 +491,14 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 		failedEmbeddingsCount++;
 		recordExecutionFailure("Embedding generation failed for " + failedEmbeddingsCount + " record(s)");
 		logger.warn(MessageFormat.format("Failed to generate embedding for record: {0}", title));
+	}
+
+	/** Remove the old Solr document when an incremental change makes a record ineligible. */
+	private void removeIndexedRecord(ValidationRecord record) throws IOException, SolrServerException {
+		OAIRecord identityRecord = new OAIRecord();
+		identityRecord.setIdentifier(record.getIdentifier());
+		String value = recordFingerprintHelper.getRecordIdValue(identityRecord, snapshotMetadata, solrRecordIDValue);
+		solrClient.deleteByQuery(solrRecordIDField + ":" + ClientUtils.escapeQueryChars(value));
 	}
 
 	/** Stops the worker after an unrecoverable indexing error. */
