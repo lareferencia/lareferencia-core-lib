@@ -33,6 +33,7 @@ import org.lareferencia.core.worker.NetworkRunningContext;
 import org.lareferencia.core.worker.management.NetworkCleanWorker;
 import org.lareferencia.core.service.validation.IValidationStatisticsService;
 import org.lareferencia.core.metadata.ISnapshotStore;
+import org.lareferencia.core.metadata.SnapshotMetadata;
 import org.lareferencia.core.repository.jpa.NetworkRepository;
 import org.lareferencia.core.repository.catalog.OAIRecordCatalogRepository;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -163,15 +164,77 @@ class NetworkCleanWorkerTest {
         worker.setRunningContext(context);
         worker.setDeleteEntireNetwork(false);
 
-        List<Long> snapshotIds = List.of(1L, 2L);
-        when(snapshotStore.listSnapshotsIds(anyLong(), eq(false))).thenReturn(snapshotIds);
-        when(snapshotStore.findLastGoodKnownSnapshot(any(Network.class))).thenReturn(999L);
-        when(snapshotStore.findLastHarvestingSnapshot(any(Network.class))).thenReturn(888L);
+        when(snapshotStore.listSnapshotsIds(0L, false)).thenReturn(List.of(1L, 2L, 3L));
+        when(snapshotStore.findLastGoodKnownSnapshot(0L)).thenReturn(2L);
+        when(snapshotStore.findLastHarvestingSnapshot(0L)).thenReturn(3L);
+        var old = snapshot(context, 1L);
+        snapshot(context, 2L);
+        snapshot(context, 3L);
 
         worker.run();
 
-        verify(validationStatisticsService, times(2)).deleteValidationStatsObservationsBySnapshotID(anyLong());
-        verify(snapshotStore, times(2)).cleanSnapshotData(anyLong());
+        verify(validationStatisticsService).deleteValidationStatsObservationsBySnapshotID(1L);
+        verify(catalogRepo).deleteSnapshot(old);
+        verify(snapshotStore).cleanSnapshotData(1L);
+        verify(snapshotStore, times(1)).cleanSnapshotData(anyLong());
+        verifyNoMoreInteractions(validationStatisticsService, catalogRepo);
+    }
+
+    private SnapshotMetadata snapshot(NetworkRunningContext context, long id) {
+        var metadata = new SnapshotMetadata(id);
+        metadata.setNetwork(context.getNetwork());
+        when(snapshotStore.getSnapshotMetadata(id)).thenReturn(metadata);
+        return metadata;
+    }
+
+    @Test
+    void skipsCleanupWithoutAValidBaseline() {
+        worker.setRunningContext(createMockContext());
+        when(snapshotStore.listSnapshotsIds(0L, false)).thenReturn(List.of(1L));
+        when(snapshotStore.findLastGoodKnownSnapshot(0L)).thenReturn(null);
+        worker.run();
+        assertTrue(worker.getStatus().startsWith("Skipped"));
+        verifyNoInteractions(validationStatisticsService, catalogRepo);
+    }
+
+    @Test
+    void unresolvedProtectedSnapshotPreventsHistoricalDeletion() {
+        worker.setRunningContext(createMockContext());
+        when(snapshotStore.listSnapshotsIds(0L, false)).thenReturn(List.of(1L, 2L));
+        when(snapshotStore.findLastGoodKnownSnapshot(0L)).thenReturn(2L);
+        when(snapshotStore.findLastHarvestingSnapshot(0L)).thenReturn(2L);
+        assertThrows(IllegalStateException.class, worker::run);
+        verifyNoInteractions(validationStatisticsService, catalogRepo);
+    }
+
+    @Test
+    void aFailedSnapshotStopsTheBatch() throws Exception {
+        var context = createMockContext();
+        worker.setRunningContext(context);
+        when(snapshotStore.listSnapshotsIds(0L, false)).thenReturn(List.of(1L, 2L, 3L));
+        when(snapshotStore.findLastGoodKnownSnapshot(0L)).thenReturn(3L);
+        when(snapshotStore.findLastHarvestingSnapshot(0L)).thenReturn(3L);
+        snapshot(context, 3L);
+        var old = snapshot(context, 1L);
+        doThrow(new java.io.IOException("catalog error")).when(catalogRepo).deleteSnapshot(old);
+        assertThrows(IllegalStateException.class, worker::run);
+        verify(snapshotStore, never()).cleanSnapshotData(anyLong());
+        verify(validationStatisticsService, never()).deleteValidationStatsObservationsBySnapshotID(2L);
+    }
+
+    @Test
+    void cancellationStopsBeforeTheNextSnapshot() {
+        var context = createMockContext();
+        worker.setRunningContext(context);
+        when(snapshotStore.listSnapshotsIds(0L, false)).thenReturn(List.of(1L, 2L, 3L));
+        when(snapshotStore.findLastGoodKnownSnapshot(0L)).thenReturn(3L);
+        when(snapshotStore.findLastHarvestingSnapshot(0L)).thenReturn(3L);
+        snapshot(context, 3L);
+        snapshot(context, 1L);
+        doAnswer(call -> { worker.stop(); return null; }).when(snapshotStore).cleanSnapshotData(1L);
+        worker.run();
+        assertTrue(worker.getStatus().startsWith("Cancelled"));
+        verify(snapshotStore, never()).getSnapshotMetadata(2L);
     }
 
     @Test

@@ -438,11 +438,10 @@ public class ValidationStatisticsSQLiteService implements IValidationStatisticsS
     public void deleteValidationStatsObservationsBySnapshotID(Long snapshotID) throws ValidationStatisticsException {
         try {
             SnapshotMetadata metadata = snapshotStore.getSnapshotMetadata(snapshotID);
-            if (metadata != null) {
-                dbManager.deleteDatabase(metadata);
-                recordRepository.clearCache(snapshotID);
-                logger.info("SQLITE: Deleted validation data for snapshot {}", snapshotID);
-            }
+            if (metadata == null) throw new ValidationStatisticsException("Snapshot metadata not found: " + snapshotID);
+            dbManager.deleteDatabase(metadata);
+            recordRepository.clearCache(snapshotID);
+            logger.info("SQLITE: Deleted validation data for snapshot {}", snapshotID);
         } catch (IOException e) {
             throw new ValidationStatisticsException("Error deleting observations: " + e.getMessage(), e);
         }
