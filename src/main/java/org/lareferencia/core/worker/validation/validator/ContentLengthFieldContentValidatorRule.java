@@ -42,7 +42,19 @@ import lombok.Setter;
  */
 @Getter
 @Setter
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "values",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Indicá el campo XOAI y los límites mínimo y máximo, ambos incluidos. La regla mide cada valor por separado. Elegí el cuantificador según cuántos valores deban cumplir el intervalo.",
+                    example = "En dc.title.none, con mínimo 5 y máximo 80, «Atlas» cumple y «Sol» queda por debajo del mínimo."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Enter an XOAI field and inclusive minimum and maximum lengths. Each value is measured separately. Choose the quantifier according to how many values must fall within the range.",
+                    example = "For dc.title.none with a minimum of 5 and a maximum of 80, “Atlas” passes and “Sun” is too short."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Indique o campo XOAI e os limites mínimo e máximo, incluindo os dois extremos. Cada valor é medido separadamente. Escolha o quantificador de acordo com o número de valores que devem respeitar o intervalo.",
+                    example = "Em dc.title.none, com mínimo 5 e máximo 80, «Atlas» cumpre e «Sol» fica abaixo do mínimo.")
+        })
 public class ContentLengthFieldContentValidatorRule extends AbstractValidatorFieldContentRule {
 
 	static int MAX_EXPECTED_LENGTH = 50;
@@ -64,19 +76,15 @@ public class ContentLengthFieldContentValidatorRule extends AbstractValidatorFie
 	@Override
 	public ContentValidatorResult validate(String content) {
 
-		ContentValidatorResult result = new ContentValidatorResult();
-
 		if (content == null) {
-			result.setReceivedValue("NULL");
-			result.setValid(false);
-		} else {
-
-			result.setReceivedValue(
-					content.length() > MAX_EXPECTED_LENGTH ? content.substring(0, MAX_EXPECTED_LENGTH) + "..."
-							: content + " | " + new Integer(content.length()).toString());
-			result.setValid(content.length() >= minLength && content.length() <= maxLength);
+			return ContentValidatorResult.diagnostic(false, ValidationDiagnostic.NULL_VALUE);
 		}
 
+		ContentValidatorResult result = new ContentValidatorResult();
+		result.setReceivedValue(
+				content.length() > MAX_EXPECTED_LENGTH ? content.substring(0, MAX_EXPECTED_LENGTH) + "..."
+						: content + " | " + new Integer(content.length()).toString());
+		result.setValid(content.length() >= minLength && content.length() <= maxLength);
 		return result;
 	}
 

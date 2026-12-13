@@ -6,6 +6,8 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
@@ -18,6 +20,10 @@ import org.lareferencia.core.repository.catalog.OAIRecord;
 import org.lareferencia.core.repository.catalog.OAIRecordCatalogRepository;
 import org.lareferencia.core.repository.validation.RecordValidationRepository;
 import org.lareferencia.core.repository.validation.ValidationDatabaseManager;
+import org.lareferencia.core.service.management.SnapshotLogService;
+import org.lareferencia.core.util.hashing.IHashingHelper;
+import org.lareferencia.core.worker.NetworkRunningContext;
+import org.lareferencia.core.worker.management.MetadataOrphanCleanupWorker;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -178,6 +184,98 @@ class MetadataOrphanAnalysisServiceTest {
         createSnapshot(1L);
         assertThrows(IllegalStateException.class, () -> service.cleanup(List.of(snapshot), 100, 100));
         verifyNoInteractions(store);
+    }
+
+    @Test
+    void cancellationDuringCatalogReadClosesTheStreamBeforeScanning() throws Exception {
+        var snapshot = createSnapshot(1L);
+        var stop = new AtomicBoolean();
+        var closed = new AtomicBoolean();
+        var source = mock(OAIRecordCatalogRepository.class);
+        when(source.streamAllRequired(snapshot)).thenReturn(Stream.of(mock(OAIRecord.class))
+                .peek(row -> stop.set(true)).onClose(() -> closed.set(true)));
+        service = new MetadataOrphanAnalysisService(store, source, validated, catalogs, validations);
+        assertThrows(CancellationException.class,
+                () -> service.cleanup(List.of(snapshot), 100, 100, null, stop::get));
+        assertTrue(closed.get());
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void cancellationDuringStoreScanDiscardsCandidates() throws Exception {
+        var snapshot = createSnapshot(1L);
+        var stop = new AtomicBoolean();
+        hashes("orphan-1", "orphan-2");
+        assertThrows(CancellationException.class, () -> service.cleanup(List.of(snapshot), 100, 100,
+                progress -> stop.set(progress.metadataEntriesScanned() == 1), stop::get));
+        verify(store, never()).deleteMetadata(any(), anyString());
+    }
+
+    @Test
+    void cancellationBetweenDeletesLeavesTheRemainingFilesAlone() throws Exception {
+        var snapshot = createSnapshot(1L);
+        hashes("orphan-1", "orphan-2");
+        var network = new Network();
+        network.setAcronym("TEST");
+        ReflectionTestUtils.setField(network, "id", 7L);
+        snapshot.setNetwork(network);
+        var snapshots = mock(ISnapshotStore.class);
+        when(snapshots.findLastGoodKnownSnapshot(7L)).thenReturn(1L);
+        when(snapshots.findLastHarvestingSnapshot(7L)).thenReturn(1L);
+        when(snapshots.getSnapshotMetadata(1L)).thenReturn(snapshot);
+        var worker = new MetadataOrphanCleanupWorker();
+        worker.setRunningContext(new NetworkRunningContext(network));
+        ReflectionTestUtils.setField(worker, "metadataOrphans", service);
+        ReflectionTestUtils.setField(worker, "snapshotStore", snapshots);
+        ReflectionTestUtils.setField(worker, "snapshotLogService", mock(SnapshotLogService.class));
+
+        // Stop without interrupting the test thread to verify the worker's own cancellation signal.
+        when(store.deleteMetadata(snapshot, "orphan-1")).thenAnswer(call -> {
+            worker.stop();
+            return true;
+        });
+        worker.run();
+        assertNull(worker.getExecutionFailure());
+        assertTrue(worker.getStatus().startsWith("Cancelled: Deleting 1/2"));
+        verify(store).deleteMetadata(snapshot, "orphan-1");
+        verify(store, never()).deleteMetadata(snapshot, "orphan-2");
+    }
+
+    @Test
+    void scanAndDeletionLimitsAreIndependent() throws Exception {
+        var snapshot = createSnapshot(1L);
+        hashes("orphan-1", "orphan-2", "orphan-3");
+        when(store.deleteMetadata(snapshot, "orphan-1")).thenReturn(true);
+        var result = service.cleanup(List.of(snapshot), 2, 1);
+        assertEquals(2, result.metadataEntriesScanned());
+        assertEquals(2, result.orphanCandidates());
+        assertTrue(result.scanLimitReached());
+        assertTrue(result.deleteLimitReached());
+        assertEquals(1, result.deleted());
+        verify(store, times(1)).deleteMetadata(any(), anyString());
+    }
+
+    @Test
+    void realGzipCleanupKeepsSharedAndPublishedXmlAndRemovesOnlyUnreferencedFiles() throws Exception {
+        var snapshot = createSnapshot(1L);
+        var files = new MetadataStoreFSImpl();
+        ReflectionTestUtils.setField(files, "basePath", directory.toString());
+        var hashing = mock(IHashingHelper.class);
+        ReflectionTestUtils.setField(files, "hashing", hashing);
+        when(hashing.calculateHash("<original/>")).thenReturn("original-hash");
+        when(hashing.calculateHash("<published/>")).thenReturn("published-hash");
+        when(hashing.calculateHash("<old/>")).thenReturn("orphan-hash");
+        files.storeAndReturnHash(snapshot, "<original/>");
+        files.storeAndReturnHash(snapshot, "<published/>");
+        files.storeAndReturnHash(snapshot(9L), "<original/>");
+        files.storeAndReturnHash(snapshot(9L), "<old/>");
+        service = new MetadataOrphanAnalysisService(files, records, validated, catalogs, validations);
+        assertEquals(1, service.analyze(List.of(snapshot)).orphanCandidates());
+        assertEquals("<old/>", files.getMetadata(snapshot, "orphan-hash"));
+        assertEquals(1, service.cleanup(List.of(snapshot), 100, 100).deleted());
+        assertThrows(MetadataRecordStoreException.class, () -> files.getMetadata(snapshot, "orphan-hash"));
+        assertEquals("<original/>", files.getMetadata(snapshot, "original-hash"));
+        assertEquals("<published/>", files.getMetadata(snapshot, "published-hash"));
     }
 
     private void hashes(String... values) throws Exception {

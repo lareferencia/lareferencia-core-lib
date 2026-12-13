@@ -24,7 +24,8 @@ import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
+import java.nio.file.StandardCopyOption;
+import java.util.UUID;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -168,18 +169,17 @@ public class MetadataStoreFSImpl implements IMetadataStore {
      * @throws IOException If write fails
      */
     private void writeCompressed(File file, String content) throws IOException {
-        // Create parent directories if needed
-        File parentDir = file.getParentFile();
-        if (!parentDir.exists()) {
-            parentDir.mkdirs();
-        }
-
-        // Write compressed content
-        try (FileOutputStream fos = new FileOutputStream(file);
-                BufferedOutputStream bos = new BufferedOutputStream(fos);
-                GZIPOutputStream gzos = new GZIPOutputStream(bos)) {
-
-            gzos.write(content.getBytes(StandardCharsets.UTF_8));
+        Path target = file.toPath();
+        Path directory = Files.createDirectories(target.getParent());
+        // Keep normal file permissions and publish only after the gzip trailer has been written.
+        Path temporary = Files.createFile(directory.resolve("." + UUID.randomUUID() + ".tmp"));
+        try {
+            try (var output = new GZIPOutputStream(new BufferedOutputStream(Files.newOutputStream(temporary)))) {
+                output.write(content.getBytes(StandardCharsets.UTF_8));
+            }
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
         }
     }
 

@@ -21,12 +21,15 @@
 
 package org.lareferencia.core.worker.indexing;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
-import org.apache.solr.client.solrj.SolrQuery;
-import org.lareferencia.core.worker.solr.RunningSolrException;
+import java.util.Map;
+
+import org.lareferencia.core.metadata.ISnapshotStore;
+import org.lareferencia.core.service.management.SnapshotIndexingService;
 import org.lareferencia.core.worker.NetworkRunningContext;
 import org.lareferencia.core.worker.solr.BaseSolrWorker;
+import org.lareferencia.core.worker.solr.RunningSolrException;
+import org.springframework.beans.factory.annotation.Autowired;
+
 import lombok.Getter;
 import lombok.Setter;
 
@@ -40,7 +43,13 @@ import lombok.Setter;
  */
 public class FullUnindexerWorker extends BaseSolrWorker<NetworkRunningContext> {
 
-    private static Logger logger = LogManager.getLogger(FullUnindexerWorker.class);
+    @Autowired private ISnapshotStore snapshotStore;
+    @Autowired private SnapshotIndexingService indexingResults;
+
+    // Frontend and semantic indexers can publish to the same Solr core.
+    @Setter private Map<String, String> indexerUrls = Map.of();
+
+    private SolrNetworkDeletion deletion;
 
     @Getter
     @Setter
@@ -59,55 +68,15 @@ public class FullUnindexerWorker extends BaseSolrWorker<NetworkRunningContext> {
         super(solrURL);
     }
 
-    /**
-     * Executes the unindexing operation for the network.
-     */
-    private String networkQuery;
-    private long documentsBefore;
-
     @Override
     public void execute() throws RunningSolrException {
-        String acronym = runningContext.getNetwork().getAcronym();
-        networkQuery = solrNetworkIDField + ":" + acronym;
-        try {
-            documentsBefore = countNetworkDocuments();
-            logger.info("WORKER:{}: Unindex target={} query={} documentsBefore={}",
-                    getName(), getSolrUrl(), networkQuery, documentsBefore);
-            if (documentsBefore == 0) {
-                logger.warn("No documents match {} in {}. Check this worker's Solr URL against the indexer and VuFind.",
-                        networkQuery, getSolrUrl());
-            }
-            deleteByField(solrNetworkIDField, acronym);
-        } catch (Exception exception) {
-            throw new RunningSolrException("Unindex failed: target=" + getSolrUrl()
-                    + " query=" + networkQuery + " :: " + exception.getMessage());
-        }
+        deletion = new SolrNetworkDeletion(solrClient, solrNetworkIDField, runningContext.getNetwork());
+        deletion.delete(snapshotStore, indexingResults, indexerUrls);
     }
 
     @Override
     protected void postRun() throws RunningSolrException {
-        try {
-            solrCommit();
-            long remaining = countNetworkDocuments();
-            logger.info("WORKER:{}: Unindex committed target={} query={} documentsBefore={} documentsRemaining={}",
-                    getName(), getSolrUrl(), networkQuery, documentsBefore, remaining);
-            if (remaining > 0) {
-                throw new RunningSolrException("Unindex verification failed: " + remaining
-                        + " documents remain in " + getSolrUrl() + " for " + networkQuery
-                        + ". Check concurrent indexing and the Solr query.");
-            }
-        } catch (RunningSolrException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw new RunningSolrException("Unindex commit or verification failed: target=" + getSolrUrl()
-                    + " query=" + networkQuery + " :: " + exception.getMessage());
-        }
-    }
-
-    private long countNetworkDocuments() throws Exception {
-        SolrQuery query = new SolrQuery(networkQuery);
-        query.setRows(0);
-        return solrClient.query(query).getResults().getNumFound();
+        deletion.commitAndVerify();
     }
 
     @Override

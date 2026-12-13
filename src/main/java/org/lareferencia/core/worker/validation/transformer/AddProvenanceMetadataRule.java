@@ -57,7 +57,19 @@ import org.lareferencia.core.worker.validation.SchemaProperty;
  * @see AbstractTransformerRule
  * @see Network
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "enrichment",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Elegí los campos que recibirán los datos de procedencia de la red y de la cosecha. El nombre del repositorio, el correo de contacto y el identificador OAI-PMH se reemplazan en sus destinos. Otros datos, como el país, se agregan en cada ejecución.",
+                    example = "Si la red tiene el atributo country con valor PT y usás el destino predeterminado repository:country, la transformación agrega PT a ese campo."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose the destination fields for provenance metadata from the network and harvest. The repository name, contact email and OAI-PMH identifier replace the contents of their destinations. Other data, such as the country, are appended on each run.",
+                    example = "If the network attribute country is PT and the default destination is repository:country, the transformation adds PT to that field."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Indique os campos de destino dos dados de proveniência da rede e da colheita. O nome do repositório, o endereço de contacto e o identificador OAI-PMH substituem o conteúdo dos respetivos destinos. Outros dados, como o país, são acrescentados em cada execução.",
+                    example = "Se a rede tiver o atributo country com o valor PT e usar o destino predefinido repository:country, a transformação acrescenta PT a esse campo.")
+        })
 public class AddProvenanceMetadataRule extends AbstractTransformerRule {
 
 	@Getter

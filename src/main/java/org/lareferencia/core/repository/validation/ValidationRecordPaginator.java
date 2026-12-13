@@ -120,6 +120,12 @@ public class ValidationRecordPaginator implements IPaginator<ValidationRecord> {
         }
     }
 
+    /** Check the source before deleting network documents, without advancing the page cursor. */
+    public void verifyReadable() {
+        ensureInitialized();
+        if (totalCount > 0) queryPage(0, pageSize);
+    }
+
     @Override
     public int getStartingPage() {
         return 1; // Pages are 1-indexed for BaseBatchWorker
@@ -165,14 +171,10 @@ public class ValidationRecordPaginator implements IPaginator<ValidationRecord> {
      */
     private long executeCount() {
         Long snapshotId = snapshotMetadata.getSnapshotId();
-        DataSource ds = dbManager.getDataSource(snapshotId);
+        DataSource ds = requireDataSource(snapshotId);
 
-        if (ds == null) {
-            logger.warn("VALIDATION PAGINATOR: No DataSource for snapshot {}", snapshotId);
-            return 0;
-        }
-
-        String sql = changedOnly ? "SELECT COUNT(*) FROM record_validation WHERE change_type IS NOT NULL" : "SELECT COUNT(*) FROM record_validation";
+        // Resolve the page columns even for an empty table. A broken schema must fail the rebuild.
+        String sql = "SELECT COUNT(*) FROM (" + selectRecords() + ")";
 
         try (Connection conn = ds.getConnection();
                 PreparedStatement stmt = conn.prepareStatement(sql);
@@ -181,11 +183,9 @@ public class ValidationRecordPaginator implements IPaginator<ValidationRecord> {
             if (rs.next()) {
                 return rs.getLong(1);
             }
-            return 0;
-
+            throw new PaginatorException("Missing validation count for snapshot " + snapshotId);
         } catch (SQLException e) {
-            logger.error("VALIDATION PAGINATOR: Error counting records: {}", e.getMessage());
-            return 0;
+            throw new PaginatorException("Cannot count validation records for snapshot " + snapshotId, e);
         }
     }
 
@@ -195,21 +195,9 @@ public class ValidationRecordPaginator implements IPaginator<ValidationRecord> {
      */
     private List<ValidationRecord> queryPage(int page, int size) {
         Long snapshotId = snapshotMetadata.getSnapshotId();
-        DataSource ds = dbManager.getDataSource(snapshotId);
-
-        if (ds == null) {
-            logger.warn("VALIDATION PAGINATOR: No DataSource for snapshot {}", snapshotId);
-            return Collections.emptyList();
-        }
-
-        int offset = page * size;
-        String sql = """
-                SELECT identifier_hash, identifier, datestamp, is_valid,
-                       is_transformed, published_metadata_hash, deleted, change_type
-                FROM record_validation
-                %s ORDER BY identifier_hash
-                LIMIT ? OFFSET ?
-                """.formatted(changedOnly ? "WHERE change_type IS NOT NULL" : "");
+        DataSource ds = requireDataSource(snapshotId);
+        long offset = (long) page * size;
+        String sql = selectRecords() + " ORDER BY identifier_hash LIMIT ? OFFSET ?";
 
         List<ValidationRecord> records = new ArrayList<>();
 
@@ -217,7 +205,7 @@ public class ValidationRecordPaginator implements IPaginator<ValidationRecord> {
                 PreparedStatement stmt = conn.prepareStatement(sql)) {
 
             stmt.setInt(1, size);
-            stmt.setInt(2, offset);
+            stmt.setLong(2, offset);
 
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
@@ -229,10 +217,28 @@ public class ValidationRecordPaginator implements IPaginator<ValidationRecord> {
                     records.size(), page, offset);
 
         } catch (SQLException e) {
-            logger.error("VALIDATION PAGINATOR: Error reading page {}: {}", page, e.getMessage());
+            throw new PaginatorException("Cannot read validation page " + page + " for snapshot " + snapshotId, e);
         }
 
+        // A finalized snapshot must yield the rows counted at the start of the run.
+        long expected = Math.min(size, Math.max(0, totalCount - offset));
+        if (records.size() != expected) {
+            throw new PaginatorException("Validation count changed while reading snapshot " + snapshotId);
+        }
         return records;
+    }
+
+    private String selectRecords() {
+        return """
+                SELECT identifier_hash, identifier, datestamp, is_valid, is_transformed,
+                       published_metadata_hash, deleted, change_type FROM record_validation
+                """ + (changedOnly ? " WHERE change_type IS NOT NULL" : "");
+    }
+
+    private DataSource requireDataSource(Long snapshotId) {
+        DataSource ds = dbManager.getDataSource(snapshotId);
+        if (ds == null) throw new PaginatorException("Missing validation data source for snapshot " + snapshotId);
+        return ds;
     }
 
     /**

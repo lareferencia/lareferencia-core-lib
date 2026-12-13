@@ -44,6 +44,7 @@ class FieldContentRemoveWhiteSpacesTranslateRuleTest {
     private Node createMockNodeWithMutableValue(String value) {
         Node node = mock(Node.class);
         Node textNode = mock(Node.class);
+        when(textNode.getNodeType()).thenReturn(Node.TEXT_NODE);
         when(node.getFirstChild()).thenReturn(textNode);
         when(textNode.getNodeValue()).thenReturn(value);
         return node;

@@ -33,6 +33,27 @@ import java.lang.annotation.Target;
 @Target(ElementType.TYPE)
 public @interface ValidatorRuleMeta {
 
+    String category() default "other";
+    String xoaiExample() default "";
+    boolean xpathAssertion() default false;
+    String fixedQuantifier() default "";
+    /** Registered Admin template used to lay out the JSON Schema fields. */
+    String editorTemplate() default "";
+    /** Registered Admin source of contextual suggestions. */
+    String editorSuggestions() default "";
+    Documentation[] documentation() default {};
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target({})
+    @interface Documentation {
+        String language();
+        String name() default "";
+        String help() default "";
+        /** Configuration and evaluation guidance displayed when the catalog entry is expanded. */
+        String usage() default "";
+        String example() default "";
+    }
+
     /**
      * @deprecated Visible texts are resolved from the installation message bundles
      *             using the rule class name. This marker remains for discovery.

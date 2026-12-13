@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -51,7 +52,19 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * @author LA Referencia Team
  * @see AbstractTransformerRule
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "enrichment",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Definí una condición sobre campos XOAI, el campo de destino y el valor que se agrega al cumplirse. La opción de quitar duplicados también limpia las repeticiones que ya existen en el destino.",
+                    example = "Con dc.type.none=='book', destino dc.subject.none y valor Livro, un registro de tipo book recibe la materia Livro."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Set an XOAI field condition, a destination field and the value to add when the condition is true. Duplicate removal also cleans up repetitions already present in the destination.",
+                    example = "With dc.type.none=='book', destination dc.subject.none and value Livro, a record of type book receives the subject Livro."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Defina uma condição sobre campos XOAI, o campo de destino e o valor a acrescentar quando a condição for verdadeira. A opção de remover duplicados também elimina repetições já existentes no destino.",
+                    example = "Com dc.type.none=='book', destino dc.subject.none e valor Livro, um registo do tipo book recebe o assunto Livro.")
+        })
 public class FieldContentConditionalAddOccrRule extends AbstractTransformerRule {
 
 	/** Expression evaluator for conditional logic. */
@@ -118,7 +131,7 @@ public class FieldContentConditionalAddOccrRule extends AbstractTransformerRule 
             Set<String> seen = new HashSet<>();
             // getFieldNodes returns a snapshot; removing a node does not invalidate the iteration.
             for (Node node : metadata.getFieldNodes(fieldName)) {
-                if (!seen.add(node.getFirstChild().getNodeValue())) {
+                if (!seen.add(MedatadaDOMHelper.fieldText(node))) {
                     metadata.removeNode(node);
                     wasTransformed = true;
                 }

@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -50,7 +51,19 @@ import lombok.Setter;
  * @author LA Referencia Team
  * @see AbstractTransformerRule
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "mapping",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Ordená los pares por prioridad. Se buscan en ese orden en el campo de origen. Para detener la búsqueda en el primer par que coincida, desactivá la opción de reemplazar todas las coincidencias.",
+                    example = "Con book → Livro antes de report → Relatório, un registro que contenga ambos recibe Livro en un destino vacío si se usa la primera coincidencia."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Order the pairs by priority. The source field is searched in that order. To stop at the first matching pair, turn off the option to replace all matches.",
+                    example = "Put book → Livro before report → Relatório. If the record contains both terms and the destination is empty, the first match adds “Livro”."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Ordene os pares por prioridade. A pesquisa no campo de origem segue essa ordem. Para terminar a pesquisa no primeiro par que corresponda ao valor, desative a opção de substituir todas as correspondências.",
+                    example = "Coloque book → Livro antes de report → Relatório. No modo de primeira correspondência, um registo com ambos recebe Livro num destino vazio.")
+        })
 public class FieldContentPriorityTranslateRule extends AbstractTransformerRule {
 
 	private static Logger logger = LogManager.getLogger(FieldContentPriorityTranslateRule.class);
@@ -106,7 +119,7 @@ public class FieldContentPriorityTranslateRule extends AbstractTransformerRule {
 		// The historical rule suppresses values seen in the source, even after their removal.
 		Set<String> existingValues = new HashSet<>();
 		for (Node node : sourceNodes) {
-			existingValues.add(node.getFirstChild().getNodeValue());
+			existingValues.add(MedatadaDOMHelper.fieldText(node));
 		}
 
 		boolean changed = false;
@@ -120,7 +133,7 @@ public class FieldContentPriorityTranslateRule extends AbstractTransformerRule {
 
 			boolean matchFound = false;
 			for (Node node : sourceNodes) {
-				String value = node.getFirstChild().getNodeValue();
+				String value = MedatadaDOMHelper.fieldText(node);
 				matchFound = testValueAsPrefix
 						? value.startsWith(translation.getSearch()) : value.equals(translation.getSearch());
 

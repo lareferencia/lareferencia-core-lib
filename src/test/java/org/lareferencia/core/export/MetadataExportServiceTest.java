@@ -127,6 +127,37 @@ class MetadataExportServiceTest {
         Files.delete(original.directory().resolve("validation/validation.db"));
         assertThrows(MetadataExportService.ExportFailure.class, () -> service.export(request("processed", "jsonl", "collection", false, "none", null, null)));
     }
+    @Test void recordFilterUsesSelectedVariantAndPreservesAllOccurrences() throws Exception {
+        var spec = (com.fasterxml.jackson.databind.node.ObjectNode) ExportJson.JSON.readTree(mapping.toFile());
+        var filter = spec.putObject("recordFilter");
+        filter.putArray("select").add("dc.title").add("dc.title.*");
+        filter.putArray("startsWithAny").add("unused").add("Chang");
+        Files.writeString(mapping, spec.toString());
+        var request = request("processed", "jsonl", "collection", false, "none", null, null);
+        var result = service.export(request);
+        assertEquals(2, result.exported());
+        assertEquals(2, result.filtered());
+        assertEquals(0, result.errors());
+        var manifest = ExportJson.JSON.readTree(result.directory().resolve("manifest.json").toFile());
+        assertEquals(2, manifest.at("/filteredBy/recordFilter").intValue());
+        var preview = service.preview(request, 4);
+        var lines = Files.readAllLines(result.directory().resolve("data/part-000001.jsonl"));
+        for (int i = 0; i < 2; i++) {
+            var record = ExportJson.JSON.readTree(lines.get(i));
+            assertEquals(preview.path("records").get(i), record);
+            assertEquals(2, record.at("/data/titles").size());
+        }
+        try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + result.directory().resolve("records.sqlite"));
+             Statement s = c.createStatement();
+             ResultSet rows = s.executeQuery("SELECT count(*) FROM records WHERE status='FILTERED' AND file IS NULL")) {
+            assertTrue(rows.next());
+            assertEquals(2, rows.getInt(1));
+        }
+        filter.putArray("startsWithAny").add(" ");
+        Files.writeString(mapping, spec.toString());
+        assertThrows(IllegalArgumentException.class, () -> service.validateMapping(mapping));
+    }
+
     @Test void previewDoesNotWriteAndLimitsAttemptedRecords() throws Exception {
         var preview = service.preview(request("processed", "jsonl", "collection", false, "none", null, null), 1);
         assertEquals(1, preview.path("records").size()); assertFalse(Files.exists(temp.resolve("output")));
@@ -224,4 +255,165 @@ class MetadataExportServiceTest {
         }
     }
 
+    private void changeCatalog(String sql) throws Exception {
+        Path path = sources.get(0).directory().resolve("catalog/catalog.db");
+        try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + path); Statement stmt = db.createStatement()) {
+            stmt.execute(sql);
+        }
+    }
+
+    private static long count(Path dir, String query) throws SQLException {
+        try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + dir.resolve("inventory.sqlite").toUri() + "?mode=ro&immutable=1");
+                Statement stmt = db.createStatement(); ResultSet result = stmt.executeQuery(query)) {
+            assertTrue(result.next());
+            return result.getLong(1);
+        }
+    }
+
+    @Test void incrementalExportChainsUsingOnlyTheLastPackageAndReadsOnlyChangedXml() throws Exception {
+        var request = request("original", "jsonl", "collection", false, "gzip", null, null);
+        Path full = service.export(request).directory();
+        assertFalse(Files.exists(full.resolve("inventory.sqlite")));
+        String indexHash = ExportJson.hash(full.resolve("records.sqlite"));
+        changeCatalog("UPDATE oai_record SET original_metadata_hash='published' WHERE id='abc'");
+        changeCatalog("UPDATE oai_record SET deleted=1 WHERE id='def'");
+        changeCatalog("UPDATE oai_record SET deleted=0,original_metadata_hash='original' WHERE id='gone'");
+        clearInvocations(store);
+        var delta = service.export(request, full);
+        assertEquals(2, delta.attempted());
+        assertEquals(2, delta.exported());
+        verify(store, times(2)).getMetadata(any(), anyString());
+        assertEquals(indexHash, ExportJson.hash(full.resolve("records.sqlite")));
+        var manifest = ExportJson.JSON.readTree(delta.directory().resolve("manifest.json").toFile());
+        var info = manifest.path("incremental");
+        assertEquals(1, info.path("added").intValue());
+        assertEquals(1, info.path("updated").intValue());
+        assertEquals(1, info.path("removed").intValue());
+        assertEquals(2, info.path("unchanged").intValue());
+        assertEquals(4, info.path("current").intValue());
+        assertEquals(1, count(delta.directory(), "SELECT count(*) FROM removed WHERE catalog_id='def' AND network='RCAAP' AND reason='ABSENT'"));
+        assertEquals(1, count(delta.directory(), "SELECT count(*) FROM inventory WHERE catalog_id='def' AND network='IBICT' AND action='KEEP'"));
+        for (var entry : manifest.path("files"))
+            assertEquals(entry.path("sha256").asText(), ExportJson.hash(delta.directory().resolve(entry.path("path").asText())));
+        Files.move(full, temp.resolve("archived"));
+        changeCatalog("UPDATE oai_record SET datestamp='later'");
+        clearInvocations(store);
+        var repeat = service.export(request, delta.directory());
+        assertEquals("COMPLETE", repeat.status());
+        assertEquals(0, repeat.attempted());
+        assertEquals(4, count(repeat.directory(), "SELECT count(*) FROM inventory WHERE action='KEEP'"));
+        assertEquals(0, count(repeat.directory(), "SELECT count(*) FROM removed"));
+        verifyNoInteractions(store);
+        changeCatalog("DELETE FROM oai_record");
+        var empty = service.export(request, repeat.directory());
+        assertEquals(0, empty.attempted());
+        assertEquals(2, count(empty.directory(), "SELECT count(*) FROM removed WHERE network='RCAAP'"));
+        assertEquals(2, count(empty.directory(), "SELECT count(*) FROM inventory"));
+    }
+
+    @Test void validityChangesAffectMembershipEvenWithTheSameHash() throws Exception {
+        var request = request("original", "jsonl", "collection", true, "none", null, null);
+        Path full = service.export(request).directory();
+        changeValidation("UPDATE record_validation SET is_valid=1-is_valid");
+        var delta = service.export(request, full);
+        assertEquals(2, delta.exported());
+        assertEquals(2, delta.filtered());
+        assertEquals(2, count(delta.directory(), "SELECT count(*) FROM removed WHERE reason='FILTERED' AND catalog_id='abc'"));
+        assertEquals(2, count(delta.directory(), "SELECT count(*) FROM inventory WHERE action='ADD' AND catalog_id='def'"));
+        assertEquals(0, service.export(request, delta.directory()).attempted());
+    }
+
+    @Test void removalOnlyDeltaSkipsXmlAndPreservesCurrentValidityWithoutValidOnly() throws Exception {
+        var request = request("original", "jsonl", "collection", false, "gzip", null, null);
+        Path full = service.export(request).directory();
+        changeCatalog("DELETE FROM oai_record WHERE id='abc'");
+        changeValidation("UPDATE record_validation SET is_valid=1");
+        clearInvocations(store);
+        var result = service.export(request, full);
+        assertTrue(result.successful());
+        assertEquals(0, result.exported());
+        assertEquals(1, count(result.directory(), "SELECT count(*) FROM removed WHERE catalog_id='abc'"));
+        assertEquals(3, count(result.directory(), "SELECT count(*) FROM inventory WHERE is_valid=1 AND action='KEEP'"));
+        verifyNoInteractions(store);
+    }
+
+    @Test void checksumAndPopulationAreBothRequiredToTrustTheBase() throws Exception {
+        var request = request("original", "jsonl", "collection", false, "none", null, null);
+        Path full = service.export(request).directory();
+        Path delta = service.export(request, full).directory();
+        Path manifest = delta.resolve("manifest.json");
+        var json = (com.fasterxml.jackson.databind.node.ObjectNode) ExportJson.JSON.readTree(manifest.toFile());
+        ((com.fasterxml.jackson.databind.node.ObjectNode) json.get("incremental")).put("active", 5);
+        ExportJson.write(manifest, json);
+        assertThrows(MetadataExportService.ExportFailure.class, () -> service.export(request, delta));
+        Path inventory = delta.resolve("inventory.sqlite");
+        byte[] bytes = Files.readAllBytes(inventory);
+        bytes[bytes.length - 1] ^= 1;
+        Files.write(inventory, bytes);
+        var error = assertThrows(IllegalArgumentException.class, () -> service.export(request, delta));
+        assertTrue(error.getMessage().contains("inventory.sqlite"));
+    }
+
+    @Test void processedDeltaReevaluatesTheProfileFilterOnlyWhenPublishedHashChanges() throws Exception {
+        var spec = (com.fasterxml.jackson.databind.node.ObjectNode) ExportJson.JSON.readTree(mapping.toFile());
+        var filter = spec.putObject("recordFilter");
+        filter.putArray("select").add("dc.title.*");
+        filter.putArray("startsWithAny").add("Chang");
+        Files.writeString(mapping, spec.toString());
+        var request = request("processed", "jsonl", "collection", false, "none", null, null);
+        Path full = service.export(request).directory();
+        changeCatalog("UPDATE oai_record SET original_metadata_hash='other'");
+        clearInvocations(store);
+        assertEquals(0, service.export(request, full).attempted());
+        verifyNoInteractions(store);
+        changeValidation("UPDATE record_validation SET published_metadata_hash=CASE identifier_hash WHEN 'abc' THEN 'original' ELSE 'published' END");
+        var delta = service.export(request, full);
+        assertEquals(2, delta.exported());
+        assertEquals(2, count(delta.directory(), "SELECT count(*) FROM removed WHERE catalog_id='abc'"));
+        assertEquals(2, count(delta.directory(), "SELECT count(*) FROM inventory WHERE action='ADD' AND catalog_id='def'"));
+    }
+
+    @Test void errorsNeverBecomeRemovalsOrUsableBaselines() throws Exception {
+        var request = request("processed", "xml", "per-record", false, "gzip", null, null);
+        Path full = service.export(request).directory();
+        assertEquals(0, service.export(request, full).attempted());
+        changeValidation("DELETE FROM record_validation WHERE identifier_hash='abc'");
+        var delta = service.export(request, full);
+        assertEquals("PARTIAL", delta.status());
+        assertEquals(2, delta.errors());
+        assertEquals(0, count(delta.directory(), "SELECT count(*) FROM removed"));
+        assertThrows(IllegalArgumentException.class, () -> service.export(request, delta.directory()));
+    }
+
+    @Test void rejectsMismatchedSelectionProfileOrDamagedInventoryBeforeExporting() throws Exception {
+        var request = request("original", "jsonl", "collection", false, "none", null, null);
+        Path full = service.export(request).directory();
+        Path delta = service.export(request, full).directory();
+        clearInvocations(store);
+        Files.delete(delta.resolve("inventory.sqlite"));
+        assertThrows(IllegalArgumentException.class, () -> service.export(request, delta));
+        assertThrows(IllegalArgumentException.class, () -> service.export(
+                request("processed", "jsonl", "collection", false, "none", null, null), full));
+        assertThrows(IllegalArgumentException.class, () -> service.export(
+                request("original", "jsonl", "collection", true, "none", null, null), full));
+        String profile = Files.readString(mapping);
+        Files.writeString(mapping, profile.replace("titles", "names"));
+        assertThrows(IllegalArgumentException.class, () -> service.export(request, full));
+        Files.writeString(mapping, profile);
+        when(resolver.resolve(any())).thenReturn(new ExportSourceResolver.Selection(List.of(sources.get(0)), ExportJson.JSON.createArrayNode()));
+        assertThrows(IllegalArgumentException.class, () -> service.export(request, full));
+        when(resolver.resolve(any())).thenReturn(new ExportSourceResolver.Selection(sources, ExportJson.JSON.createArrayNode()));
+        Files.writeString(full.resolve("records.sqlite"), "corrupt", StandardOpenOption.APPEND);
+        assertThrows(IllegalArgumentException.class, () -> service.export(request, full));
+        verifyNoInteractions(store);
+    }
+
+    @Test void changedOaiIdentityFailsThePackage() throws Exception {
+        var request = request("original", "jsonl", "collection", false, "none", null, null);
+        Path full = service.export(request).directory();
+        changeCatalog("UPDATE oai_record SET identifier='oai:another' WHERE id='abc'");
+        var failure = assertThrows(MetadataExportService.ExportFailure.class, () -> service.export(request, full));
+        assertTrue(failure.getMessage().contains("OAI identifier changed"));
+        assertFalse(Files.exists(failure.directory().resolve("inventory.sqlite")));
+    }
 }

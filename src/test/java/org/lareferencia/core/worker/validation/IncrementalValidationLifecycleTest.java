@@ -118,6 +118,43 @@ class IncrementalValidationLifecycleTest {
         assertFalse(frozen.getRuleDefinition(8L).getOccurrenceCaptureEnabled());
     }
 
+    @Test void skippedMandatoryRuleKeepsRecordValidAndIsAbsentFromPassAndFailCounts() throws Exception {
+        worker.setIncremental(false);
+        var model = new org.lareferencia.core.domain.Validator();
+        network.setValidator(model);
+        child.registerRule(7L, "Conditional rule", "", "ALL", true);
+        var rule = mock(IValidatorRule.class);
+        when(rule.getRuleId()).thenReturn(7L);
+        when(rule.getMandatory()).thenReturn(true);
+        var skipped = new ValidatorRuleResult(rule, null, List.of());
+        skipped.setApplicable(false);
+        when(rule.validate(any())).thenReturn(skipped);
+        var validator = new ValidatorImpl();
+        validator.getRules().add(rule);
+        var service = mock(ValidationService.class);
+        when(service.createValidatorFromModel(model)).thenReturn(validator);
+        field(worker, "validationManager", service);
+        var store = mock(IMetadataStore.class);
+        when(store.getMetadata(child, "original")).thenReturn("<metadata/>");
+        field(worker, "metadataStoreService", store);
+
+        worker.run();
+
+        assertEquals(SnapshotStatus.VALID, states.get(2L));
+        var summary = statistics.getSnapshotValidationStats(2L);
+        assertEquals(1, summary.getValidRecords());
+        assertEquals(0L, summary.getRuleStats(7L).getValidCount());
+        assertEquals(0L, summary.getRuleStats(7L).getInvalidCount());
+        var page = org.springframework.data.domain.PageRequest.of(0, 10);
+        var observation = statistics.queryValidationStatsObservationsBySnapshotID(2L, List.of(), page)
+                .getContent().get(0);
+        assertTrue(observation.getValidRulesIDList().isEmpty());
+        assertTrue(observation.getInvalidRulesIDList().isEmpty());
+        assertEquals(List.of("7"), observation.getNotApplicableRuleIds());
+        assertEquals(0L, records.countWithFilters(2L, List.of("valid_rules@@7")));
+        assertEquals(0L, records.countWithFilters(2L, List.of("invalid_rules@@7")));
+    }
+
     @Test void requestedFullValidationDoesNotReuseParent() throws Exception {
         worker.setIncremental(false);
         // A full run must traverse the inherited record; storage failure must not publish VALID.
@@ -146,13 +183,43 @@ class IncrementalValidationLifecycleTest {
         assertEquals(SnapshotStatus.VALID,states.get(2L)); assertEquals("FULL",manifests.read(child).orElseThrow().getScope());
         verify(snapshots).updateValidationCounts(2L,1,0);
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void obsoleteEnrichmentStopsBeforeReadingRecords(boolean secondary) {
+        var profile = new org.lareferencia.core.domain.Transformer();
+        profile.setName("Regional standards");
+        var rule = new org.lareferencia.core.domain.TransformerRule();
+        rule.setName("Copy licenses");
+        rule.setRunorder(1);
+        rule.setJsonserialization("""
+            {"@class":"org.lareferencia.core.worker.validation.transformer.ImportEnrichments",
+             "filename":"edition.sqlite","fields":[{"producer":"rights","source":"dc.rights.license"}],
+             "groups":[]}
+            """);
+        profile.getRules().add(rule);
+        if (secondary) network.setSecondaryTransformer(profile);
+        else network.setTransformer(profile);
+        var service = new ValidationService();
+        field(service, "serializer", new RuleSerializer());
+        field(worker, "validationManager", service);
+        var recordStore = mock(IMetadataStore.class);
+        field(worker, "metadataStoreService", recordStore);
+        var failure = assertThrows(IllegalStateException.class, worker::run);
+        for (String expected : List.of("Regional standards", "Copy licenses", "groups", "fields", "producer")) {
+            assertTrue(failure.getMessage().contains(expected), failure.getMessage());
+        }
+        assertEquals(SnapshotStatus.VALIDATION_FINISHED_ERROR, states.get(2L));
+        verifyNoInteractions(recordStore);
+        verify(statistics, never()).initializeValidationForSnapshot(any());
+    }
+
     @Test void replacingEditionReprocessesInheritedCatalogRecord() throws Exception {
         var model = new org.lareferencia.core.domain.Transformer();
         var rule = new org.lareferencia.core.domain.TransformerRule();
         rule.setRunorder(1);
         rule.setJsonserialization("""
             {"@class":"org.lareferencia.core.worker.validation.transformer.ImportEnrichments",
-             "filename":"rights.sqlite","mappings":[{"source":"dc.rights.license_l2","producer":"rights"}]}
+             "filename":"rights.sqlite","fields":[{"source":"dc.rights.license_l2","producer":"rights"}]}
             """);
         model.getRules().add(rule);
         network.setTransformer(model);

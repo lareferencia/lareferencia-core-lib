@@ -1,5 +1,6 @@
 package org.lareferencia.core.export;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -40,6 +41,54 @@ class XoaiExportMappingTest {
         assertTrue(data.path("flag").asBoolean());
         assertEquals(data, mapping.project(XML.replace(" xmlns=\"http://www.lyncode.com/xoai\"", "")));
     }
+
+    @Test void longSelectorListsKeepDocumentOrderAndDeduplicateOverlaps() throws Exception {
+        var specification = (ObjectNode) ExportJson.JSON.readTree(spec("""
+            {"ids":{"fields":{"value":{"select":":value","type":"string","many":false}}}}
+            """));
+        var selectors = specification.withObject("/fields/ids").putArray("forEach");
+        selectors.add("dc.identifier.uri");
+        for (int i = 0; i < 80; i++) selectors.add("dc.identifier.unused" + i);
+        selectors.add("dc.identifier.*");
+        selectors.add("dc.identifier");
+
+        assertEquals(ExportJson.JSON.readTree("""
+            [{"value":"parent"},{"value":"ark:/123"},{"value":"ark:/123"}]
+            """), new XoaiExportMapping(specification).project(XML).path("ids"));
+    }
+
+    @Test void simpleSelectUnionsNodesBeforeValueDeduplicationAndCardinality() throws Exception {
+        var projection = mapping("""
+            {"all":{"select":["dc.identifier.uri","dc.identifier.*","dc.identifier"],"type":"string"},
+             "unique":{"select":["dc.identifier.*","dc.identifier"],"type":"string","unique":true},
+             "one":{"select":["dc.missing","dc.identifier.dark"],"type":"string","many":false}}
+            """);
+        var result = projection.project(XML);
+        assertEquals(ExportJson.JSON.readTree("[\"parent\",\"ark:/123\",\"ark:/123\"]"), result.get("all"));
+        assertEquals(ExportJson.JSON.readTree("[\"parent\",\"ark:/123\"]"), result.get("unique"));
+        assertEquals("ark:/123", result.get("one").textValue());
+
+        var scalar = mapping("""
+            {"x":{"select":["dc.identifier","dc.identifier.dark"],"type":"string","many":false}}
+            """);
+        assertThrows(IllegalArgumentException.class, () -> scalar.project(XML));
+    }
+
+    @Test void selectListsValidateEachPathInItsContext() throws Exception {
+        for (String invalid : java.util.List.of("[]", "[\"dc.title\",\"dc.title\"]",
+                "[\"dc.title\",42]", "[\"dc.title\",\"bad/selector\"]")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> mapping("{\"x\":{\"select\":" + invalid + ",\"type\":\"string\"}}"), invalid);
+        }
+        String groups = """
+            {"titles":{"forEach":"dc.title.*","occurrenceStart":"value",
+                       "fields":{"details":{"select":[":language",":value"],"type":"string"}}}}
+            """;
+        assertEquals(ExportJson.JSON.readTree("[\" Title \",\"en\"]"),
+                mapping(groups).project(XML).at("/titles/0/details"));
+        assertThrows(IllegalArgumentException.class, () -> mapping(groups.replace(":language", "child:language")));
+    }
+
     @Test void invalidMappingsAndRecordErrorsAreDistinct() throws Exception {
         assertThrows(IllegalArgumentException.class, () -> mapping("{\"x\":{\"select\":\"dc.'bad\",\"type\":\"string\"}}"));
         assertThrows(IllegalArgumentException.class, () -> mapping("{\"x\":{\"select\":\"dc.title\",\"type\":\"decimal\"}}"));
@@ -145,6 +194,31 @@ class XoaiExportMappingTest {
             """));
     }
 
+    @Test void leadingAuthorityFieldsCanAnnotateAValueButDoNotCreateOne() throws Exception {
+        var projection = mapping("""
+            {"descriptions":{"forEach":"dc.description.*","occurrenceStart":"value","fields":{
+              "value":{"select":":value","type":"string","many":false},
+              "authority":{"select":":authority","type":"string","many":false},
+              "confidence":{"select":":confidence","type":"string","many":false}}}}
+            """);
+        var result = projection.project("""
+            <metadata xmlns="http://www.lyncode.com/xoai"><element name="dc"><element name="description">
+              <element name="resumo"><element name="pt_BR">
+                <field name="authority">orphan</field><field name="confidence">600</field>
+              </element></element>
+              <element name="en">
+                <field name="authority">a1</field><field name="confidence">500</field>
+                <field name="value">Abstract</field><field name="value">Other</field>
+              </element>
+            </element></element></metadata>
+            """);
+        assertEquals(2, result.path("descriptions").size());
+        assertEquals("Abstract", result.at("/descriptions/0/value").asText());
+        assertEquals("a1", result.at("/descriptions/0/authority").asText());
+        assertEquals("500", result.at("/descriptions/0/confidence").asText());
+        assertFalse(result.path("descriptions").get(1).has("authority"));
+    }
+
     @Test void mergedSelectorsPreserveOrderContextAndDoNotDuplicateOverlaps() throws Exception {
         var projection = mapping("""
             {"titles":{"forEach":["dc.title.*","dc.title.none","dcterms.title.*"],
@@ -180,6 +254,29 @@ class XoaiExportMappingTest {
                 "{\"forEach\":\"dc.title.*\",\"includeContext\":[\"schema\"],\"fields\":{\"schema\":{\"select\":\":value\",\"type\":\"string\"}}}")) {
             assertThrows(IllegalArgumentException.class, () -> mapping("{\"x\":" + rule + "}"));
         }
+    }
+
+    @Test void recordFilterSelectsDirectAndNestedValuesWithoutChangingTheirLiterals() throws Exception {
+        var profile = (com.fasterxml.jackson.databind.node.ObjectNode) ExportJson.JSON.readTree(spec("""
+            {"subjects":{"select":"dc.subject.*","type":"string"}}
+            """));
+        var filter = profile.putObject("recordFilter");
+        filter.putArray("select").add("dc.subject").add("dc.subject.*");
+        filter.putArray("startsWithAny").add("ford/");
+        var mapping = new XoaiExportMapping(profile);
+        String template = """
+            <metadata><element name="dc"><element name="subject"><field>%s</field>
+            <element name="none"><field name="value">%s</field><field>free</field></element>
+            </element></element></metadata>
+            """;
+        for (var pair : java.util.List.of(new String[]{" ford/1 ", "free"}, new String[]{"free", " ford/2 "})) {
+            var data = mapping.projectIfSelected(ExportXml.parse(template.formatted(pair[0], pair[1]))).orElseThrow();
+            assertEquals(pair[1], data.at("/subjects/0").textValue());
+            assertEquals("free", data.at("/subjects/1").textValue());
+        }
+        assertTrue(mapping.projectIfSelected(ExportXml.parse(template.formatted("FORD/1", "contains ford/2"))).isEmpty());
+        assertTrue(mapping.projectIfSelected(ExportXml.parse("<metadata/>")).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> mapping.projectIfSelected(ExportXml.parse("<record/>")));
     }
 
     @Test void canonicalHashSortsObjectsButPreservesArrays() throws Exception {

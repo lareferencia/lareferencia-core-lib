@@ -3,7 +3,7 @@
  */
 package org.lareferencia.core.worker.management;
 
-import java.util.ArrayList;
+import java.util.concurrent.CancellationException;
 import java.util.List;
 
 import org.apache.logging.log4j.LogManager;
@@ -11,7 +11,7 @@ import org.apache.logging.log4j.Logger;
 import org.lareferencia.core.domain.Network;
 import org.lareferencia.core.metadata.ISnapshotStore;
 import org.lareferencia.core.metadata.MetadataOrphanAnalysisService;
-import org.lareferencia.core.metadata.SnapshotMetadata;
+import org.lareferencia.core.metadata.SnapshotRetention;
 import org.lareferencia.core.service.management.SnapshotLogService;
 import org.lareferencia.core.worker.BaseWorker;
 import org.lareferencia.core.worker.NetworkRunningContext;
@@ -32,9 +32,9 @@ public class MetadataOrphanCleanupWorker extends BaseWorker<NetworkRunningContex
     @Autowired private MetadataOrphanAnalysisService metadataOrphans;
 
     /** Maximum metadata hashes inspected in one run. */
-    @Getter @Setter private long maxMetadataEntries = 5_000_000L;
+    @Getter @Setter private long maxMetadataEntries = MetadataOrphanAnalysisService.DEFAULT_MAX_ENTRIES;
     /** Maximum unreferenced hashes deleted in one run. */
-    @Getter @Setter private long maxDeletes = 1_000_000L;
+    @Getter @Setter private long maxDeletes = MetadataOrphanAnalysisService.DEFAULT_MAX_DELETES;
     /** Number of scanned or deleted hashes between progress messages. */
     @Getter @Setter private long progressEvery = 10_000L;
     private volatile String status = "Waiting";
@@ -48,28 +48,25 @@ public class MetadataOrphanCleanupWorker extends BaseWorker<NetworkRunningContex
     @Override
     public void run() {
         Network network = runningContext.getNetwork();
-        Long lastGoodKnown = snapshotStore.findLastGoodKnownSnapshot(network);
-        if (lastGoodKnown == null) {
+        if (isCancellationRequested()) {
+            status = "Cancelled before cleanup";
+            return;
+        }
+        var retention = SnapshotRetention.select(snapshotStore, network.getId());
+        var protectedIds = retention.protectedIds();
+        if (protectedIds.isEmpty()) {
             status = "Skipped: no valid snapshot";
             logger.warn("Metadata cleanup skipped for {}: no last good-known snapshot", network.getAcronym());
             return;
         }
 
-        List<Long> protectedIds = new ArrayList<>();
-        protectedIds.add(lastGoodKnown);
-
         try {
-            Long lastHarvested = snapshotStore.findLastHarvestingSnapshot(network);
-            if (lastHarvested != null && !lastHarvested.equals(lastGoodKnown)) {
-                protectedIds.add(lastHarvested);
-            }
             validateProgressInterval();
             status = "Preparing metadata cleanup";
             logInfo(protectedIds, ("Starting metadata cleanup for %s: protectedSnapshots=%s, "
                     + "maxMetadataEntries=%d, maxDeletes=%d, progressEvery=%d")
                     .formatted(network.getAcronym(), protectedIds, maxMetadataEntries, maxDeletes, progressEvery));
-            List<SnapshotMetadata> protectedSnapshots = protectedIds.stream()
-                    .map(snapshotStore::getSnapshotMetadata).toList();
+            var protectedSnapshots = retention.protectedSnapshots(snapshotStore);
             long[] lastReported = { -1L };
             var result = metadataOrphans.cleanup(protectedSnapshots, maxMetadataEntries, maxDeletes, progress -> {
                 status = status(progress);
@@ -79,12 +76,16 @@ public class MetadataOrphanCleanupWorker extends BaseWorker<NetworkRunningContex
                     logger.debug("Metadata cleanup progress for {}: {}", network.getAcronym(), status);
                     lastReported[0] = completed;
                 }
-            });
+            }, this::isCancellationRequested);
             status = "Completed: " + result.deleted() + " metadata entries deleted";
             logInfo(protectedIds, ("Metadata cleanup completed for %s: scanned=%d, candidates=%d, "
                     + "deleted=%d, scanLimitReached=%b, deleteLimitReached=%b")
                     .formatted(network.getAcronym(), result.metadataEntriesScanned(), result.orphanCandidates(),
                             result.deleted(), result.scanLimitReached(), result.deleteLimitReached()));
+        } catch (CancellationException cancelled) {
+            if (!isCancellationRequested()) throw cancelled;
+            status = "Cancelled: " + status;
+            logger.info("Metadata cleanup for {}: {}", network.getAcronym(), status);
         } catch (Exception exception) {
             status = "Failed: " + exception.getMessage();
             String message = "Metadata cleanup failed for " + network.getAcronym() + ": " + exception.getMessage();

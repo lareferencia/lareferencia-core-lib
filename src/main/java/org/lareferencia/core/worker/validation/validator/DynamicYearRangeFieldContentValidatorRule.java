@@ -46,7 +46,19 @@ import lombok.ToString;
  * @see AbstractValidatorFieldContentRule
  */
 @ToString(exclude = { "pattern" })
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "values",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Configurá una expresión regular cuya primera coincidencia sea el año numérico. Indicá cuántos años hacia atrás y hacia adelante admite el perfil respecto del año actual. Los dos extremos se incluyen.",
+                    example = "Con ^[0-9]{4}, 10 años hacia atrás y 1 hacia adelante, en 2030 se admitiría el intervalo 2020–2031. De 2024-06-15 se evalúa 2024."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Configure a regular expression whose first match is the numeric year. Set how many years before and after the current year the profile accepts. Both endpoints are included.",
+                    example = "With ^[0-9]{4}, 10 years back and 1 year ahead, the range in 2030 would be 2020–2031. For 2024-06-15 the rule evaluates 2024."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Configure uma expressão regular cuja primeira correspondência seja o ano em algarismos. Indique quantos anos antes e depois do ano atual o perfil aceita. Os dois limites estão incluídos.",
+                    example = "Com ^[0-9]{4}, 10 anos para trás e 1 para a frente, em 2030 o intervalo seria 2020–2031. Em 2024-06-15, a regra avalia o ano 2024.")
+        })
 public class DynamicYearRangeFieldContentValidatorRule extends AbstractValidatorFieldContentRule {
 
 	/**
@@ -100,38 +112,23 @@ public class DynamicYearRangeFieldContentValidatorRule extends AbstractValidator
 	@Override
 	public ContentValidatorResult validate(String content) {
 
-		ContentValidatorResult result = new ContentValidatorResult();
-
-		if (content == null || content.length() == 0) {
-
-			result.setReceivedValue("NULL or Empty");
-			result.setValid(false);
-
-		} else {
-
-			Matcher matcher = pattern.matcher(content);
-			Boolean containsYear = matcher.find();
-
-			// if regex found a match and is numeric
-			if (containsYear && StringUtils.isNumeric(matcher.group())) {
-
-				Integer year = Integer.parseInt(matcher.group());
-
-				// find a dynamic valid range using lower and upper limits
-                int startYear = referenceYear - lowerLimit;
-                int endYear = referenceYear + upperLimit;
-
-				result.setReceivedValue(year.toString());
-				result.setValid(year >= startYear && year <= endYear);
-
-			} else { // if not result is false
-				result.setReceivedValue("Regex not parsing a valid year value");
-				result.setValid(false);
-			}
-
+		if (content == null || content.isEmpty()) {
+			return ContentValidatorResult.diagnostic(false, ValidationDiagnostic.EMPTY_VALUE);
+		}
+		Matcher matcher = pattern.matcher(content);
+		if (!matcher.find() || !StringUtils.isNumeric(matcher.group())) {
+			return ContentValidatorResult.diagnostic(false, ValidationDiagnostic.INVALID_YEAR);
 		}
 
-		return result;
+		int year;
+		try {
+			year = Integer.parseInt(matcher.group());
+		} catch (NumberFormatException overflow) {
+			return ContentValidatorResult.diagnostic(false, ValidationDiagnostic.INVALID_YEAR);
+		}
+		int startYear = referenceYear - lowerLimit;
+		int endYear = referenceYear + upperLimit;
+		return new ContentValidatorResult(year >= startYear && year <= endYear, Integer.toString(year));
 	}
 
 }

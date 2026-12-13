@@ -26,11 +26,40 @@
     "inputSchema": {
       "const": "xoai"
     },
+    "recordFilter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "select",
+        "startsWithAny"
+      ],
+      "properties": {
+        "select": { "$ref": "#/$defs/valueSelectorList" },
+        "startsWithAny": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
+    },
     "fields": {
       "$ref": "#/$defs/fields"
     }
   },
   "$defs": {
+    "valueSelector": {
+      "type": "string",
+      "pattern": "^(?:(?:[A-Za-z_][A-Za-z0-9_-]*|\\*)(?:\\.(?:[A-Za-z_][A-Za-z0-9_-]*|\\*))*(?::[A-Za-z_][A-Za-z0-9_-]*)?|:[A-Za-z_][A-Za-z0-9_-]*)$"
+    },
+    "valueSelectorList": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/valueSelector" }
+    },
     "fields": {
       "type": "object",
       "additionalProperties": {
@@ -44,8 +73,10 @@
             ],
             "properties": {
               "select": {
-                "type": "string",
-                "pattern": "^(?:(?:[A-Za-z_][A-Za-z0-9_-]*|\\*)(?:\\.(?:[A-Za-z_][A-Za-z0-9_-]*|\\*))*(?::[A-Za-z_][A-Za-z0-9_-]*)?|:[A-Za-z_][A-Za-z0-9_-]*)$"
+                "oneOf": [
+                  { "$ref": "#/$defs/valueSelector" },
+                  { "$ref": "#/$defs/valueSelectorList" }
+                ]
               },
               "type": {
                 "enum": [
@@ -117,6 +148,24 @@
                   }
                 ]
               },
+              "excludeElements": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(?:[A-Za-z_][A-Za-z0-9_-]*|\\*)(?:\\.(?:[A-Za-z_][A-Za-z0-9_-]*|\\*))*$"
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^(?:[A-Za-z_][A-Za-z0-9_-]*|\\*)(?:\\.(?:[A-Za-z_][A-Za-z0-9_-]*|\\*))*$"
+                    }
+                  }
+                ],
+                "description": "Omit elements matched by these selectors relative to the same context as forEach."
+              },
               "fields": {
                 "$ref": "#/$defs/fields"
               },
@@ -154,7 +203,8 @@
                         ],
                         "properties": {
                           "select": {
-                            "pattern": "^:[A-Za-z_][A-Za-z0-9_-]*$"
+                            "pattern": "^:",
+                            "items": { "pattern": "^:" }
                           }
                         },
                         "not": {

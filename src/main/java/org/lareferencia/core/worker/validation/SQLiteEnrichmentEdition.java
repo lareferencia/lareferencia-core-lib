@@ -34,7 +34,7 @@ public final class SQLiteEnrichmentEdition implements AutoCloseable {
             lookup = connection.prepareStatement("""
                 SELECT r.producer,o.target,o.content FROM items i JOIN results r ON r.item=i.id
                 JOIN result_occurrences l ON l.result=r.id JOIN occurrences o ON o.id=l.occurrence
-                WHERE i.catalog_id=? AND i.metadata_hash=? ORDER BY r.producer,l.position
+                WHERE i.catalog_id=? ORDER BY r.producer,l.position
                 """);
             var sha = MessageDigest.getInstance("SHA-256");
             try (var input = new DigestInputStream(Files.newInputStream(file), sha)) {
@@ -47,10 +47,9 @@ public final class SQLiteEnrichmentEdition implements AutoCloseable {
         } catch (Exception e) { close(); throw new IOException("Cannot open " + file + " for " + network, e); }
     }
 
-    public List<Row> read(String catalogId, String hash) throws SQLException {
+    public List<Row> read(String catalogId) throws SQLException {
         if (lookup == null) return List.of();
         lookup.setString(1, catalogId);
-        lookup.setString(2, hash);
         var rows = new ArrayList<Row>();
         try (var r = lookup.executeQuery()) {
             while (r.next()) rows.add(new Row(r.getString(1), r.getString(2), r.getString(3)));

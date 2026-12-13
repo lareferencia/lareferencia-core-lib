@@ -15,15 +15,33 @@ public final class XoaiExportMapping {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final JsonNode specification;
 
+    private final List<String> filterExpressions;
+
     public XoaiExportMapping(JsonNode specification) {
         this.specification = specification.deepCopy();
-        allowed(specification, Set.of("specVersion", "name", "version", "inputSchema", "fields"));
+        allowed(specification, Set.of("specVersion", "name", "version", "inputSchema", "fields", "recordFilter"));
         if (!specification.path("specVersion").isIntegralNumber() || !specification.path("specVersion").bigIntegerValue().equals(BigInteger.ONE)
                 || !specification.path("inputSchema").asText().equals("xoai"))
             throw new IllegalArgumentException("Expected specVersion=1 and inputSchema=xoai");
         for (String key : List.of("name", "version"))
             if (!specification.path(key).isTextual() || specification.path(key).asText().isBlank())
                 throw new IllegalArgumentException("Missing " + key);
+        if (specification.has("recordFilter")) {
+            JsonNode filter = specification.get("recordFilter");
+            allowed(filter, Set.of("select", "startsWithAny"));
+            JsonNode selectors = filter.path("select");
+            if (!selectors.isArray() || selectors.isEmpty())
+                throw new IllegalArgumentException("recordFilter.select requires a non-empty array");
+            filterExpressions = expressions(selectors, false);
+            JsonNode prefixes = filter.path("startsWithAny");
+            if (!prefixes.isArray() || prefixes.isEmpty())
+                throw new IllegalArgumentException("startsWithAny requires a non-empty array");
+            for (JsonNode prefix : prefixes)
+                if (!prefix.isTextual() || prefix.textValue().isBlank())
+                    throw new IllegalArgumentException("startsWithAny entries must be non-blank strings");
+        } else {
+            filterExpressions = List.of();
+        }
         validateFields(specification.path("fields"));
     }
 
@@ -34,12 +52,32 @@ public final class XoaiExportMapping {
     }
 
     public ObjectNode project(Document document) throws Exception {
+        return fields(xoaiRoot(document), specification.get("fields"));
+    }
+
+    Optional<ObjectNode> projectIfSelected(Document document) throws Exception {
+        Element root = xoaiRoot(document);
+        if (!filterExpressions.isEmpty() && !matchesFilter(root)) return Optional.empty();
+        return Optional.of(fields(root, specification.get("fields")));
+    }
+
+    private boolean matchesFilter(Element root) throws XPathExpressionException {
+        XPath xpath = XPathFactory.newInstance().newXPath();
+        for (Node node : select(xpath, root, filterExpressions)) {
+            String text = node.getTextContent().strip();
+            for (JsonNode prefix : specification.get("recordFilter").get("startsWithAny"))
+                if (text.startsWith(prefix.textValue())) return true;
+        }
+        return false;
+    }
+
+    private static Element xoaiRoot(Document document) {
         Element root = document.getDocumentElement();
         if (!"metadata".equals(root.getLocalName())) throw new IllegalArgumentException("Expected XOAI metadata root");
         String namespace = root.getNamespaceURI();
         if (namespace != null && !namespace.isEmpty() && !namespace.equals("http://www.lyncode.com/xoai"))
             throw new IllegalArgumentException("Unsupported XOAI namespace: " + namespace);
-        return fields(root, specification.get("fields"));
+        return root;
     }
 
     private static void allowed(JsonNode node, Set<String> keys) {
@@ -51,8 +89,9 @@ public final class XoaiExportMapping {
         if (!fields.isObject()) throw new IllegalArgumentException("fields must be an object");
         fields.elements().forEachRemaining(rule -> {
             if (rule.has("forEach")) {
-                allowed(rule, Set.of("forEach", "fields", "occurrenceStart", "includeContext"));
-                selectionExpression(rule.get("forEach"));
+                allowed(rule, Set.of("forEach", "excludeElements", "fields", "occurrenceStart", "includeContext"));
+                expressions(rule.get("forEach"), true);
+                if (rule.has("excludeElements")) expressions(rule.get("excludeElements"), true);
                 validateFields(rule.path("fields"));
                 if (rule.has("includeContext")) {
                     JsonNode context = rule.get("includeContext");
@@ -68,13 +107,17 @@ public final class XoaiExportMapping {
                     if (!rule.get("occurrenceStart").isTextual() || !rule.get("occurrenceStart").asText().matches("[A-Za-z_][A-Za-z0-9_-]*"))
                         throw new IllegalArgumentException("occurrenceStart must be a field name");
                     rule.path("fields").elements().forEachRemaining(field -> {
-                        if (field.has("forEach") || !field.path("select").asText().matches(":[A-Za-z_][A-Za-z0-9_-]*"))
-                            throw new IllegalArgumentException("occurrenceStart requires direct :field selectors");
+                        JsonNode selector = field.path("select");
+                        Iterable<JsonNode> paths = selector.isArray() ? selector : List.of(selector);
+                        for (JsonNode path : paths) {
+                            if (!path.asText().startsWith(":"))
+                                throw new IllegalArgumentException("occurrenceStart requires direct :field selectors");
+                        }
                     });
                 }
             } else {
                 allowed(rule, Set.of("select", "type", "many", "normalize", "unique", "maxLength", "excludePrefixes", "prefixDelimiters"));
-                expression(rule.path("select"), false);
+                expressions(rule.path("select"), false);
                 if (!Set.of("string", "integer", "boolean").contains(rule.path("type").asText()))
                     throw new IllegalArgumentException("Unsupported type");
                 for (String key : List.of("many", "unique"))
@@ -102,18 +145,33 @@ public final class XoaiExportMapping {
         });
     }
 
-    /** XPath union keeps source document order and selects overlapping elements once. */
-    private static String selectionExpression(JsonNode selector) {
-        if (!selector.isArray()) return expression(selector, true);
-        if (selector.isEmpty()) throw new IllegalArgumentException("forEach selectors cannot be empty");
+    private static List<String> expressions(JsonNode selector, boolean elements) {
+        if (!selector.isArray()) return List.of(expression(selector, elements));
+        if (selector.isEmpty()) throw new IllegalArgumentException("Selector arrays cannot be empty");
         List<String> paths = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (JsonNode item : selector) {
-            String path = expression(item, true);
-            if (!seen.add(path)) throw new IllegalArgumentException("Duplicate forEach selector");
+            String path = expression(item, elements);
+            if (!seen.add(path)) throw new IllegalArgumentException("Duplicate selector");
             paths.add(path);
         }
-        return String.join(" | ", paths);
+        return paths;
+    }
+
+    /** Evaluate each path separately to stay within JAXP's per-expression limit. */
+    private static List<Node> select(XPath xpath, Node context, List<String> paths) throws XPathExpressionException {
+        List<Node> nodes = new ArrayList<>();
+        for (String path : paths) {
+            NodeList matches = (NodeList) xpath.evaluate(path, context, XPathConstants.NODESET);
+            for (int i = 0; i < matches.getLength(); i++) nodes.add(matches.item(i));
+        }
+        if (paths.size() == 1) return nodes;
+        List<Node> unique = new ArrayList<>(new LinkedHashSet<>(nodes));
+        unique.sort((left, right) -> {
+            if (left.isSameNode(right)) return 0;
+            return (left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING) != 0 ? -1 : 1;
+        });
+        return unique;
     }
 
     private static ObjectNode withContext(ObjectNode result, Node element, JsonNode rule) {
@@ -159,25 +217,29 @@ public final class XoaiExportMapping {
 
     private static ObjectNode fields(Node context, JsonNode definitions) throws Exception {
         ObjectNode result = JSON.createObjectNode();
+        XPath xpath = XPathFactory.newInstance().newXPath();
         Iterator<Map.Entry<String, JsonNode>> iterator = definitions.fields();
         while (iterator.hasNext()) {
             Map.Entry<String, JsonNode> entry = iterator.next();
             JsonNode rule = entry.getValue();
             boolean grouped = rule.has("forEach");
-            NodeList nodes = (NodeList) XPathFactory.newInstance().newXPath().evaluate(
-                    grouped ? selectionExpression(rule.get("forEach")) : expression(rule.get("select"), false), context, XPathConstants.NODESET);
+            List<Node> nodes = select(xpath, context, expressions(rule.get(grouped ? "forEach" : "select"), grouped));
+            Set<Node> excluded = rule.has("excludeElements")
+                    ? new HashSet<>(select(xpath, context, expressions(rule.get("excludeElements"), true)))
+                    : Set.of();
             ArrayNode values = JSON.createArrayNode();
             Set<JsonNode> seen = new HashSet<>();
-            for (int i = 0; i < nodes.getLength(); i++) {
+            for (Node node : nodes) {
+                if (excluded.contains(node)) continue;
                 JsonNode value;
                 if (grouped && rule.has("occurrenceStart")) {
-                    for (Node occurrence : occurrences(nodes.item(i), rule.path("occurrenceStart").asText()))
-                        values.add(withContext(fields(occurrence, rule.get("fields")), nodes.item(i), rule));
+                    for (Node occurrence : occurrences(node, rule.path("occurrenceStart").asText()))
+                        values.add(withContext(fields(occurrence, rule.get("fields")), node, rule));
                     continue;
                 }
-                if (grouped) value = withContext(fields(nodes.item(i), rule.get("fields")), nodes.item(i), rule);
+                if (grouped) value = withContext(fields(node, rule.get("fields")), node, rule);
                 else {
-                    String text = nodes.item(i).getTextContent();
+                    String text = node.getTextContent();
                     if (rule.path("normalize").isArray() && rule.get("normalize").size() > 0) text = text.trim();
                     if (rule.has("maxLength") && text.codePointCount(0, text.length()) > rule.get("maxLength").asInt()) continue;
                     if (rule.has("excludePrefixes") && hasExcludedPrefix(text, rule)) continue;
@@ -212,7 +274,7 @@ public final class XoaiExportMapping {
         return false;
     }
 
-    /** Each start field opens a group; following sibling fields belong to it. Never zip arrays. */
+    /** Start fields delimit groups. Leading authority metadata belongs to the first value, if present. */
     private static List<Node> occurrences(Node element, String start) {
         List<Node> groups = new ArrayList<>();
         Node current = null;
@@ -220,11 +282,13 @@ public final class XoaiExportMapping {
             if (!(child instanceof Element field) || !"field".equals(field.getLocalName())) continue;
             String fieldName = field.hasAttribute("name") ? field.getAttribute("name") : "value";
             if (start.equals(fieldName)) {
-                current = element.cloneNode(false);
+                if (current == null || !groups.isEmpty()) current = element.cloneNode(false);
                 groups.add(current);
+            } else if (groups.isEmpty()) {
+                if (!"value".equals(start) || !Set.of("authority", "confidence").contains(fieldName))
+                    throw new IllegalArgumentException("Ambiguous occurrence: field " + fieldName + " precedes " + start);
+                if (current == null) current = element.cloneNode(false);
             }
-            if (current == null)
-                throw new IllegalArgumentException("Ambiguous occurrence: field " + field.getAttribute("name") + " precedes " + start);
             current.appendChild(child.cloneNode(true));
         }
         return groups;

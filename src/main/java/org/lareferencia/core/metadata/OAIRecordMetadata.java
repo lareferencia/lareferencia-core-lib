@@ -192,16 +192,8 @@ public class OAIRecordMetadata {
 			List<String> contents = new ArrayList<String>(nodelist.getLength());
 			
 			for (int i = 0; i < nodelist.getLength(); i++) {
-				try {
-
-					if (nodelist.item(i).hasChildNodes() && nodelist.item(i).getFirstChild().getNodeValue() != null)
-						contents.add(nodelist.item(i).getFirstChild().getNodeValue());
-				
-				} catch (NullPointerException e) {
-					// Esto no debiera ocurrir nunca
-					// TODO: mejorar el tratamiento de esto
-					logger.error("Error obteniendo occurrencias: " +MedatadaDOMHelper.Node2XMLString(nodelist.item(i)));
-				}
+				String value = MedatadaDOMHelper.fieldText(nodelist.item(i));
+				if (value != null) contents.add(value);
 			}
 			return contents;
 
@@ -427,7 +419,7 @@ public class OAIRecordMetadata {
 
 		for (Node node : getFieldNodes(fieldname)) {
 
-			String occr = node.getFirstChild().getNodeValue();
+			String occr = MedatadaDOMHelper.fieldText(node);
 
 			if (occr.startsWith(prefix))
 				name = occr.substring(prefix.length()).trim();
@@ -566,8 +558,12 @@ public class OAIRecordMetadata {
 									break;
 								
 								case "sid":
-									bitstream.setSid( Integer.getInteger( propertyNode.getFirstChild().getTextContent() ) );
-									if ( bitstream.getSid() == null ) bitstream.setSid(10*i+j); 
+									try {
+										bitstream.setSid(Integer.parseInt(propertyNode.getTextContent().trim()));
+									} catch (NumberFormatException invalidSid) {
+										// Retain the positional fallback used by older records.
+										bitstream.setSid(10*i+j);
+									}
 									break;
 								
 								

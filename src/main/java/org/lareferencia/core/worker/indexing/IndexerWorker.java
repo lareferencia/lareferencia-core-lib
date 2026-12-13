@@ -23,8 +23,10 @@ package org.lareferencia.core.worker.indexing;
 import java.io.IOException;
 import java.text.NumberFormat;
 import java.sql.SQLException;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -37,11 +39,8 @@ import org.lareferencia.core.domain.OAIRecord;
 import org.lareferencia.core.repository.validation.ValidationRecord;
 import org.lareferencia.core.repository.validation.ValidationRecordPaginator;
 import org.lareferencia.core.repository.validation.ValidationDatabaseManager;
-import org.lareferencia.core.service.management.SnapshotLogService;
-import org.lareferencia.core.service.validation.ValidationManifestStore;
 import org.lareferencia.core.metadata.IMDFormatTransformer;
 import org.lareferencia.core.metadata.IMetadataStore;
-import org.lareferencia.core.metadata.ISnapshotStore;
 import org.lareferencia.core.metadata.MDFormatTranformationException;
 import org.lareferencia.core.metadata.MDFormatTransformerService;
 import org.lareferencia.core.metadata.MDTransformerParameterSetter;
@@ -49,7 +48,6 @@ import org.lareferencia.core.metadata.OAIRecordMetadata;
 import org.lareferencia.core.metadata.OAIRecordMetadataParseException;
 import org.lareferencia.core.metadata.SnapshotMetadata;
 import org.lareferencia.core.util.date.DateHelper;
-import org.lareferencia.core.util.IRecordFingerprintHelper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.context.annotation.Scope;
@@ -71,21 +69,12 @@ import lombok.Setter;
 public class IndexerWorker extends BaseIndexerWorker {
 
 	@Autowired
-	private ISnapshotStore snapshotStore;
-
-	@Autowired
 	private IMetadataStore metadataStore;
 
 	@Autowired
 	private ValidationDatabaseManager dbManager;
 
-	@Autowired
-	private IRecordFingerprintHelper recordFingerprintHelper;
-
 	private static Logger logger = LogManager.getLogger(IndexerWorker.class);
-
-	@Autowired
-	private SnapshotLogService snapshotLogService;
 
 	@Autowired
 	MDFormatTransformerService trfService;
@@ -99,7 +88,6 @@ public class IndexerWorker extends BaseIndexerWorker {
 
 	private Long snapshotId;
 	private SnapshotMetadata snapshotMetadata;
-	@Autowired private ValidationManifestStore validationManifestStore;
 	private boolean useIncrementalDelta;
 
 	@Getter
@@ -137,6 +125,7 @@ public class IndexerWorker extends BaseIndexerWorker {
 	private Map<String, List<String>> contentFiltersByFieldName = null;
 
 	private StringBuffer stringBuffer;
+	private final Set<String> withdrawnHandles = new LinkedHashSet<>();
 
 	NumberFormat percentajeFormat = NumberFormat.getPercentInstance();
 
@@ -166,15 +155,10 @@ public class IndexerWorker extends BaseIndexerWorker {
 	public void preRun() {
 		// Empty incremental runs never call prePage; reset state for every execution.
 		stringBuffer = new StringBuffer();
+		withdrawnHandles.clear();
 
-		if (executeDeletion && !executeIndexing) { // si es un borrado sin indexacion
-
-			logger.debug("Executing index deletion (without indexing): " + runningContext.getNetwork().getAcronym());
-
-			// Si es solo un borrado envia el mensaje de borrado
-			delete(runningContext.getNetwork().getAcronym());
-			// establece un paginador nulo para no recorrer los registros
-
+		if (executeDeletion && !executeIndexing) {
+			unindexNetwork(solrClient, solrNetworkIDField);
 		} else {
 
 			// busca el lgk
@@ -184,18 +168,9 @@ public class IndexerWorker extends BaseIndexerWorker {
 				if (executeIndexing) beginIndexing(snapshotId);
 
 				snapshotMetadata = snapshotStore.getSnapshotMetadata(snapshotId);
-				useIncrementalDelta = isIncremental() && solrRecordIDValue != null && !solrRecordIDValue.isBlank()
-						&& validationManifestStore.read(snapshotMetadata)
-						.map(f -> "INCREMENTAL".equalsIgnoreCase(f.getScope())).orElse(false);
-				if (isIncremental() && !useIncrementalDelta) logger.warn("Incremental identity or validation scope is missing; rebuilding index fully");
+				useIncrementalDelta = useDelta(snapshotMetadata, solrRecordIDValue);
 
 				prepareIndex();
-
-				if (!useIncrementalDelta) {
-					logger.debug("Executing index deletion: " + runningContext.getNetwork().getAcronym());
-				logInfo("Executing index deletion: " + runningContext.toString() + " (" + this.targetSchemaName + ")");
-				delete(runningContext.getNetwork().getAcronym());
-				}
 
 				String mode = useIncrementalDelta ? "Incremental indexing" : "Full indexing";
 				logger.debug(mode + " (" + this.targetSchemaName + "): " + snapshotId);
@@ -224,6 +199,12 @@ public class IndexerWorker extends BaseIndexerWorker {
 						MDTransformerParameterSetter.setParametersFromMap(metadataTransformer, "attr_",
 								runningContext.getNetwork().getAttributes());
 
+					if (!useIncrementalDelta) {
+						paginator.verifyReadable();
+						if (isCancellationRequested()) return;
+						logInfo("Replacing network documents for " + targetSchemaName);
+						delete(runningContext.getNetwork().getAcronym());
+					}
 				} catch (MDFormatTranformationException e) {
 					logError("Metadata transformation configuration ERROR at indexing: " + runningContext.toString()
 							+ " " + runningContext.getNetwork().getMetadataStoreSchema() + " >> " + targetSchemaName
@@ -242,16 +223,15 @@ public class IndexerWorker extends BaseIndexerWorker {
 
 	public void prePage() {
 		stringBuffer = new StringBuffer();
+		withdrawnHandles.clear();
 	}
 
 	public void processItem(ValidationRecord record) {
 
 		try {
-			if (useIncrementalDelta && (record.isDeleted() || !record.isValid())) {
-				OAIRecord identityRecord = new OAIRecord();
-				identityRecord.setIdentifier(record.getIdentifier());
-				String value = recordFingerprintHelper.getRecordIdValue(identityRecord, snapshotMetadata, solrRecordIDValue);
-				this.sendUpdateToSolr("<delete><query>" + solrRecordIDField + ":" + ClientUtils.escapeQueryChars(value) + "</query></delete>");
+			// Full rebuilds already removed these documents. Tombstones may have no XML.
+			if (record.isDeleted() || !record.isValid()) {
+				if (useIncrementalDelta) removeIndexedRecord(record);
 				return;
 			}
 
@@ -281,16 +261,15 @@ public class IndexerWorker extends BaseIndexerWorker {
 
 				}
 
-				if (!allowIndexing) // si no pertenece al conjunto de este indexador entonces debe ser rechazado
+				if (!allowIndexing) {
+					if (useIncrementalDelta) removeIndexedRecord(record);
 					return;
+				}
 
 			} // end of content filtering
 
-			// fingerprint del registro
-			metadataTransformer.setParameter("fingerprint", runningContext.getNetwork().getAcronym() + "_"
-					+ record.getIdentifierHash());
+			metadataTransformer.setParameter("fingerprint", fingerprint(record));
 
-			// identifier del record
 			metadataTransformer.setParameter("identifier", record.getIdentifier());
 
 			// Stable numeric ID derived from the textual record fingerprint.
@@ -304,29 +283,9 @@ public class IndexerWorker extends BaseIndexerWorker {
 				metadataTransformer.setParameter("timestamp",
 						DateHelper.getDateTimeMachineString(record.getDatestamp()));
 
-			// if the record is invalid, deleted or untested then set the deleted parameter
-			// to true
-			// this parameter is used to filter out deleted records in oai providers
-			// this parameter is not used by frontends solr indices
-			metadataTransformer
-					.setParameter("deleted", Boolean.valueOf(!record.isValid()).toString());
-
-			// metadata como string
+			metadataTransformer.setParameter("deleted", "false");
 			metadataTransformer.setParameter("metadata", metadata.toString());
-
-			// if the record is valid or if it is a deleted record but indexDeletedRecords
-			// is true then index it
-			// indexDeletedRecords is used to index deleted records in the index, this is
-			// used by oaipmh providers but not by frontends
-			// frontend indexer should set indexDeletedRecords to false and oai provider
-			// indexer should set it to true
-			if (record.isValid()) {
-				queueDocument(record, metadata, metadataTransformer);
-			} else {
-				logger.debug(
-						"Record not indexed: " + record.getIdentifierHash() + " :: " + record.getIdentifier() + " :: "
-								+ record.isValid());
-			}
+			queueDocument(record, metadata, metadataTransformer);
 
 		} catch (MDFormatTranformationException e) {
 
@@ -357,6 +316,10 @@ public class IndexerWorker extends BaseIndexerWorker {
 	}
 
 	protected void flushPage() throws IOException, SolrServerException {
+		if (!withdrawnHandles.isEmpty()) {
+			OaiDeletedHeaders.appendTo(stringBuffer, solrClient, runningContext.getNetwork().getAcronym(), withdrawnHandles);
+			withdrawnHandles.clear();
+		}
 		if (stringBuffer != null && stringBuffer.length() > 0) {
 			sendUpdateToSolr("<add>" + stringBuffer + "</add>");
 			stringBuffer.setLength(0);
@@ -395,6 +358,18 @@ public class IndexerWorker extends BaseIndexerWorker {
 	}
 
 	/******************* Auxiliares ********** */
+	private void removeIndexedRecord(ValidationRecord record) throws IOException, SolrServerException {
+		// Only the standard OAI provider has the stored fields needed for transient deletions.
+		if (indexDeletedRecords && "provider".equals(targetSchemaName)
+				&& "item.handle".equals(solrRecordIDField) && "identifier".equalsIgnoreCase(solrRecordIDValue)
+				&& "item.collections".equals(solrNetworkIDField)) {
+			withdrawnHandles.add(record.getIdentifier());
+			return;
+		}
+		String value = deleteIdentity(record, snapshotMetadata, solrRecordIDValue);
+		solrClient.deleteByQuery(solrRecordIDField + ":" + ClientUtils.escapeQueryChars(value));
+	}
+
 	private void error() {
 		this.stop();
 	}

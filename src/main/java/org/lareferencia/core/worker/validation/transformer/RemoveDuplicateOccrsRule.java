@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -52,7 +53,19 @@ import lombok.Setter;
  * @author LA Referencia Team
  * @see AbstractTransformerRule
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Elegí el campo XOAI que admite varios valores. Cuando un valor se repite exactamente, se conserva su primera aparición en el orden del documento. Los valores distintos se mantienen.",
+                    example = "En dc.subject.none, Água, Solo, Água pasa a Água, Solo."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose the repeatable XOAI field. When the same value occurs more than once, its first occurrence in document order is kept. Distinct values are retained.",
+                    example = "In dc.subject.none, Água, Solo, Água becomes Água, Solo."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Escolha o campo XOAI repetível. Quando um valor se repete exatamente, é conservada a primeira ocorrência na ordem do documento. Os valores distintos são mantidos.",
+                    example = "Em dc.subject.none, Água, Solo, Água passa a Água, Solo.")
+        })
 public class RemoveDuplicateOccrsRule extends AbstractTransformerRule {
 
 	/**
@@ -88,7 +101,7 @@ public class RemoveDuplicateOccrsRule extends AbstractTransformerRule {
 		Set<String> seen = new HashSet<>();
 		boolean removed = false;
 		for (Node node : nodes) {
-			if (!seen.add(node.getFirstChild().getNodeValue())) {
+			if (!seen.add(MedatadaDOMHelper.fieldText(node))) {
 				metadata.removeNode(node);
 				removed = true;
 			}

@@ -83,6 +83,19 @@ public interface OAIBitstreamRepository extends JpaRepository<OAIBitstream, OAIB
 	Page<OAIBitstream> findByNetworkId(Long networkID, Pageable pageable);
 
 
+    /** Read after the last composite key even when processing changes the status of earlier rows. */
+    @org.springframework.data.rest.core.annotation.RestResource(exported = false)
+    @Query("""
+            select b from OAIBitstream b where b.id.network.id = :networkId
+              and (:allStatuses = true or (:negate = false and b.status = :status)
+                                       or (:negate = true and b.status <> :status))
+              and (b.id.identifier > :identifier or (b.id.identifier = :identifier and b.id.checksum > :checksum))
+            order by b.id.identifier, b.id.checksum
+            """)
+    List<OAIBitstream> findAfterKey(Long networkId, boolean allStatuses, OAIBitstreamStatus status, boolean negate,
+                                    String identifier, String checksum, Pageable pageable);
+
+
 	/**
 	 * Deletes all bitstreams for a specific network.
 	 * 

@@ -73,6 +73,20 @@ class FieldNameTranslateRuleTest {
     }
 
     @Test
+    void renamePreservesTextAcrossCommentsAndCdata() throws Exception {
+        var source = new OAIRecordMetadata("id", """
+                <metadata xmlns="http://www.lyncode.com/xoai"><element name="dc">
+                  <element name="contributor"><field name="value">A<!--note--><![CDATA[B]]>C</field></element>
+                </element></metadata>
+                """);
+        rule.setSourceFieldName("dc.contributor");
+        rule.setTargetFieldName("dc.creator");
+        assertTrue(rule.transform(snapshotMetadata, record, source));
+        assertEquals(java.util.List.of("ABC"), source.getFieldOcurrences("dc.creator"));
+        assertTrue(source.getFieldOcurrences("dc.contributor").isEmpty());
+    }
+
+    @Test
     @DisplayName("Should rename field from source to target")
     void testRenameField() {
         rule.setSourceFieldName("dc.contributor");

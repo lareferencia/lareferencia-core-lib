@@ -44,7 +44,19 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * @author LA Referencia Team
  * @see AbstractTransformerRule
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Indicá el campo XOAI que contiene valores con espacios indeseados. La regla quita los espacios internos y los de los extremos. Es útil para identificadores que se escriben sin espacios.",
+                    example = "En dc.identifier.isbn, «978 1 234» pasa a «9781234»."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose the XOAI field containing unwanted whitespace. Whitespace is removed both inside each value and at its ends. Use this for identifiers that should contain no spaces.",
+                    example = "In dc.identifier.isbn, “978 1 234” becomes “9781234”."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Indique o campo XOAI que contém espaços indesejados. A regra remove os espaços no início, no fim e no interior de cada valor. Use-a em identificadores que se escrevem sem espaços.",
+                    example = "Em dc.identifier.isbn, «978 1 234» passa a «9781234».")
+        })
 public class FieldContentRemoveWhiteSpacesTranslateRule extends AbstractTransformerRule {
 
     /**
@@ -75,12 +87,15 @@ public class FieldContentRemoveWhiteSpacesTranslateRule extends AbstractTransfor
     public boolean transform(SnapshotMetadata snapshotMetadata, IOAIRecord record, OAIRecordMetadata metadata) {
         boolean wasTransformed = false;
         for (Node node : metadata.getFieldNodes(fieldName)) {
-            Node text = node.getFirstChild();
-            String original = text.getNodeValue();
-            String cleaned = WHITESPACE.matcher(original).replaceAll("");
-            if (cleaned.length() != original.length()) {
-                text.setNodeValue(cleaned);
-                wasTransformed = true;
+            // Whitespace removal is independent for each text or CDATA fragment.
+            for (Node part = node.getFirstChild(); part != null; part = part.getNextSibling()) {
+                if (part.getNodeType() != Node.TEXT_NODE && part.getNodeType() != Node.CDATA_SECTION_NODE) continue;
+                String original = part.getNodeValue();
+                String cleaned = WHITESPACE.matcher(original).replaceAll("");
+                if (!cleaned.equals(original)) {
+                    part.setNodeValue(cleaned);
+                    wasTransformed = true;
+                }
             }
         }
         return wasTransformed;

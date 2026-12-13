@@ -20,140 +20,90 @@
 
 package org.lareferencia.core.worker;
 
-import lombok.Getter;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 import org.lareferencia.core.domain.Network;
 import org.lareferencia.core.domain.OAIBitstream;
+import org.lareferencia.core.domain.OAIBitstreamId;
 import org.lareferencia.core.domain.OAIBitstreamStatus;
 import org.lareferencia.core.repository.jpa.OAIBitstreamRepository;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
-import java.util.List;
+/** Walk a network's bitstreams in primary-key order, including when a worker changes their status. */
+public class BitstreamPaginator implements IPaginator<OAIBitstream> {
+    private static final Sort KEY_ORDER = Sort.by("id.identifier", "id.checksum");
+    private final OAIBitstreamRepository repository;
+    private final Network network;
+    private final OAIBitstreamStatus status;
+    private final boolean negateStatus;
+    private int pageSize = 1000;
+    private long totalRecords;
+    private int pageNumber;
+    private OAIBitstreamId lastKey;
+    private Page<OAIBitstream> firstPage;
 
-/**
- * Paginator for OAI bitstreams.
- * <p>
- * Implements pagination logic for processing bitstreams associated with
- * harvested records. Supports filtering by network and status.
- * </p>
- * <p>
- * This implementation always requests the first page restricted to IDs
- * greater than the last processed, enabling efficient incremental processing.
- * </p>
- * 
- * @author LA Referencia Team
- * @see IPaginator
- * @see OAIBitstream
- */
-public class BitstreamPaginator implements IPaginator<OAIBitstream>  {
+    public BitstreamPaginator(OAIBitstreamRepository repository, Network network, OAIBitstreamStatus status, boolean negateStatus) {
+        this.repository = repository;
+        this.network = network;
+        this.status = status;
+        this.negateStatus = negateStatus;
+    }
 
-	// implements dummy starting page
-	@Override
-	public int getStartingPage() { return 1; }
+    public BitstreamPaginator(OAIBitstreamRepository repository, Network network, OAIBitstreamStatus status) {
+        this(repository, network, status, false);
+    }
 
-	private static Logger logger = LogManager.getLogger(BitstreamPaginator.class);
-	
-	private static final int DEFAULT_PAGE_SIZE = 1000;
-	
-	private OAIBitstreamRepository repository;
-	
-	private int pageSize = DEFAULT_PAGE_SIZE;	
-	private int totalPages = 0;
-	
-	private Network network;
-	
-	private OAIBitstreamStatus status;
-	
-	private boolean negateStatus = false;
-	
-	/**
-	 * Creates a paginator for bitstreams filtered by network and status.
-	 * 
-	 * @param repository the bitstream repository
-	 * @param network the network to filter by
-	 * @param status the bitstream status to filter by
-	 * @param negateStatus if true, inverts the status filter (NOT status)
-	 */
-	public BitstreamPaginator(OAIBitstreamRepository repository, Network network, OAIBitstreamStatus status, boolean negateStatus) {
-		
-		logger.debug("Creando paginador bistream - network: " + network.getAcronym() + " status: " + status + " negado?: " + negateStatus  );
-		
-		this.repository = repository;
-		this.negateStatus = negateStatus;
-		
-		Page<OAIBitstream> page = repository.findByNetworkIdAndStatus(network.getId(), status, negateStatus, PageRequest.of(0, pageSize));
-	
-		this.totalPages = page.getTotalPages();
-		this.status = status;
-		this.network = network;
+    public BitstreamPaginator(OAIBitstreamRepository repository, Network network) {
+        this(repository, network, null, false);
+    }
 
-	}
+    public BitstreamPaginator() {
+        this(null, null);
+    }
 
-	/**
-	 * Creates a paginator for bitstreams filtered by network and status.
-	 * Status filter is not negated.
-	 * 
-	 * @param repository the bitstream repository
-	 * @param network the network to filter by
-	 * @param status the bitstream status to filter by
-	 */
-	public BitstreamPaginator(OAIBitstreamRepository repository, Network network, OAIBitstreamStatus status) {
-		this(repository, network, status, false);
-	}
-	
-	/**
-	 * Creates a paginator for all bitstreams in the given network.
-	 * 
-	 * @param repository the bitstream repository
-	 * @param network the network to filter by
-	 */
-	public BitstreamPaginator(OAIBitstreamRepository repository, Network network ) {
-		
-		logger.debug("Creando paginador bitstream - network: " + network.getAcronym() + " status: indistinto"  );
-	
-		this.repository = repository;
-		Page<OAIBitstream> page = repository.findByNetworkId(network.getId(), PageRequest.of(0, pageSize));
-		this.totalPages = page.getTotalPages();
-	
-		this.network = network;
-		this.status = null;
+    @Override
+    public int getStartingPage() { return 1; }
 
-	}
-	
-	/**
-	 * Creates an empty paginator with no data.
-	 * Used as a default constructor.
-	 */
-	public BitstreamPaginator() {
-		
-		this.totalPages = 0;
-		this.status = null;
+    /** Count the initial result set once and reuse the records fetched for its first page. */
+    private void loadFirstPage() {
+        if (pageNumber != 0 || firstPage != null) return;
+        var request = PageRequest.of(0, pageSize, KEY_ORDER);
+        if (network == null) firstPage = Page.empty(request);
+        else if (status == null) firstPage = repository.findByNetworkId(network.getId(), request);
+        else firstPage = repository.findByNetworkIdAndStatus(network.getId(), status, negateStatus, request);
+        totalRecords = firstPage.getTotalElements();
+    }
 
-	}
+    @Override
+    public int getTotalPages() {
+        loadFirstPage();
+        return Math.toIntExact(totalRecords / pageSize + (totalRecords % pageSize == 0 ? 0 : 1));
+    }
 
-	public int getTotalPages() {
-		return totalPages;
-	}
+    @Override
+    public Page<OAIBitstream> nextPage() {
+        loadFirstPage();
+        Page<OAIBitstream> page;
+        if (firstPage != null) {
+            page = firstPage;
+            firstPage = null;
+        } else if (lastKey == null) {
+            return Page.empty();
+        } else {
+            var rows = repository.findAfterKey(network.getId(), status == null, status, negateStatus,
+                    lastKey.getIdentifier(), lastKey.getChecksum(), PageRequest.of(0, pageSize));
+            page = new PageImpl<>(rows, PageRequest.of(pageNumber, pageSize, KEY_ORDER), totalRecords);
+        }
+        pageNumber++;
+        lastKey = page.isEmpty() ? null : page.getContent().get(page.getNumberOfElements() - 1).getId();
+        return page;
+    }
 
-	public Page<OAIBitstream> nextPage() {
-		Page<OAIBitstream> page; 
-		
-		if (status != null)
-			page = repository.findByNetworkIdAndStatus(network.getId(), status, negateStatus, PageRequest.of(0, pageSize));
-		else
-			page = repository.findByNetworkId(network.getId(), PageRequest.of(0, pageSize));
-
-		
-		List<OAIBitstream> records = page.getContent();
-		
-		return page;
-	}
-
-	public void setPageSize(int size) {
-		this.pageSize = size;
-		
-	}
-
+    @Override
+    public void setPageSize(int size) {
+        if (size <= 0) throw new IllegalArgumentException("Page size must be positive");
+        pageSize = size;
+        firstPage = null;
+    }
 }

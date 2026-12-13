@@ -23,6 +23,8 @@ package org.lareferencia.core.worker.harvesting;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.*;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import javax.print.Doc;
 import javax.xml.transform.TransformerException;
@@ -85,18 +87,18 @@ public class OCLCBasedHarvesterImpl extends BaseHarvestingEventSource implements
 	//private String sslTrustStorePath;
 
 	
-	private volatile boolean stopSignalReceived = false;
+	private volatile CountDownLatch stopSignal = new CountDownLatch(1);
 	
 	HarvestingEvent reusableEvent = new HarvestingEvent();
 
 	@Override
 	public void stop() {
-		stopSignalReceived = true;
+		stopSignal.countDown();
 	}
 
 	@Override
 	public void reset() {
-		stopSignalReceived = false;
+		stopSignal = new CountDownLatch(1);
 		reusableEvent = new HarvestingEvent();
 	}
 
@@ -123,7 +125,7 @@ public class OCLCBasedHarvesterImpl extends BaseHarvestingEventSource implements
 	 * @param from the harvest start date in ISO format (optional)
 	 * @param until the harvest end date in ISO format (optional)
 	 * @param resumptionToken the resumption token for continuing previous harvest (optional)
-	 * @param maxRetries maximum number of retry attempts on failure
+	 * @param maxRetries total attempts per page, including the first request (at least one)
 	 */
 	public void harvest(String originURL, String set, String metadataPrefix, String metadataStoreSchema, String from, String until, String resumptionToken, int maxRetries) {
 		
@@ -132,12 +134,13 @@ public class OCLCBasedHarvesterImpl extends BaseHarvestingEventSource implements
 
 		int batchIndex = 0;
 		int actualRetry = 0;
-		int secondsToNextRetry = INITIAL_SECONDS_TO_RETRY;
+		long secondsToNextRetry = INITIAL_SECONDS_TO_RETRY;
+        int attemptLimit = Math.max(1, maxRetries);
 
 		// La condición es que sea la primera corrida o que no sea null el
 		// resumption (caso de fin)
 		// Si levantan la stopSignal entonces corta el ciclo de harvesting
-		while (!stopSignalReceived && !Thread.currentThread().isInterrupted() && (batchIndex == 0 || (resumptionToken != null && !resumptionToken.trim().isEmpty()))) {
+		while (stopSignal.getCount() != 0 && !Thread.currentThread().isInterrupted() && (batchIndex == 0 || (resumptionToken != null && !resumptionToken.trim().isEmpty()))) {
 
 			do {
 				try {
@@ -180,28 +183,28 @@ public class OCLCBasedHarvesterImpl extends BaseHarvestingEventSource implements
 				
 
 				} catch (RecoverableHarvestingException e) {
+                    actualRetry++;
+                    String message = buildErrorMessage(e, batchIndex, actualRetry) + "Last RToken: " + resumptionToken;
+                    reusableEvent.reset();
+                    if (actualRetry >= attemptLimit) {
+                        reusableEvent.setMessage(message + "\nMax retries reached. Aborting harvest.");
+                        reusableEvent.setStatus(HarvestingEventStatus.ERROR_FATAL);
+                        fireHarvestingEvent(reusableEvent);
+                        return;
+                    }
 
-					String message = buildErrorMessage(e, batchIndex, actualRetry);
-					message += "Last RToken: " + resumptionToken + "\n";
-					message += "\nWaiting " + secondsToNextRetry + " seconds for the next try ..";
+                    long delay = e.getRetryAfterMillis() >= 0 ? e.getRetryAfterMillis() : secondsToNextRetry * 1000L;
+                    reusableEvent.setMessage(message + "\nWaiting " + delay + " ms before retrying.");
+                    reusableEvent.setStatus(HarvestingEventStatus.ERROR_RETRY);
+                    fireHarvestingEvent(reusableEvent);
+                    try {
+                        stopSignal.await(delay, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        stop();
+                    }
+                    secondsToNextRetry = Math.min(Integer.MAX_VALUE, secondsToNextRetry * RETRY_FACTOR);
 
-					reusableEvent.reset();
-					reusableEvent.setMessage(message);
-					reusableEvent.setStatus(HarvestingEventStatus.ERROR_RETRY);
-					fireHarvestingEvent(reusableEvent);
-
-					// Una espera de secondsToNextRetry
-					try {
-						Thread.sleep(secondsToNextRetry * 1000);
-					} catch (InterruptedException t) {
-						Thread.currentThread().interrupt();
-						stopSignalReceived = true;
-					}
-
-					// Se incrementa el retry y se duplica el tiempo de espera
-					actualRetry++;
-					secondsToNextRetry = secondsToNextRetry * RETRY_FACTOR;
-					
 				} catch (FatalHarvestingException e) {
 					batchIndex++;
 					resumptionToken = "";
@@ -212,18 +215,9 @@ public class OCLCBasedHarvesterImpl extends BaseHarvestingEventSource implements
 					break; // no hay retries
 				}
 
-			} while (actualRetry < maxRetries && !stopSignalReceived);
+			} while (stopSignal.getCount() != 0);
 
-			if (actualRetry == maxRetries) {
-				String message = "Max retries reached.  Aborting harvesting processs.";
-				reusableEvent.reset();
-				reusableEvent.setMessage(message);
-				reusableEvent.setStatus(HarvestingEventStatus.ERROR_FATAL);
-				fireHarvestingEvent(reusableEvent);
-				break;
-			}
-
-			if (stopSignalReceived) {
+            if (stopSignal.getCount() == 0) {
 				String message = "Stop signal received.";
 				message += "  Origen: " + originURL;
 				message += "  Set: " + set;

@@ -24,7 +24,6 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 
 import javax.xml.parsers.DocumentBuilder;
@@ -64,7 +63,16 @@ public abstract class MedatadaDOMHelper {
 	private static Element namespaceElement = null;
 	private static DocumentBuilderFactory factory;
 	private static TransformerFactory xformFactory = new net.sf.saxon.TransformerFactoryImpl();
-	private static HashMap<String, DocumentBuilder> builderMap = new HashMap<String, DocumentBuilder>();
+	private static final ThreadLocal<DocumentBuilder> builders = ThreadLocal.withInitial(() -> {
+        try {
+            // DocumentBuilderFactory does not guarantee concurrent builder creation.
+            synchronized (factory) {
+                return factory.newDocumentBuilder();
+            }
+        } catch (ParserConfigurationException e) {
+            throw new IllegalStateException("Cannot create metadata XML parser", e);
+        }
+    });
 
 	static {
 		try {
@@ -183,6 +191,25 @@ public abstract class MedatadaDOMHelper {
 		return result;
 	}
 	
+	/** Return the direct text and CDATA of a field in document order, skipping comments. */
+	public static String fieldText(Node field) {
+		Node first = field.getFirstChild();
+		if (first == null) return null;
+		if (first.getNextSibling() == null) {
+			return first.getNodeType() == Node.COMMENT_NODE || first.getNodeType() == Node.PROCESSING_INSTRUCTION_NODE
+					? null : first.getNodeValue();
+		}
+		StringBuilder value = new StringBuilder();
+		boolean found = false;
+		for (Node part = first; part != null; part = part.getNextSibling()) {
+			if (part.getNodeType() == Node.TEXT_NODE || part.getNodeType() == Node.CDATA_SECTION_NODE) {
+				value.append(part.getNodeValue());
+				found = true;
+			}
+		}
+		return found ? value.toString() : null;
+	}
+
 	/**
 	 * Gets a list of text nodes matching the XPath expression.
 	 *
@@ -197,7 +224,7 @@ public abstract class MedatadaDOMHelper {
 		List<Node> result = new ArrayList<Node>(nodelist.getLength());
 		
 		for (int i = 0; i < nodelist.getLength(); i++) {
-			if (nodelist.item(i).hasChildNodes() && nodelist.item(i).getFirstChild().getNodeValue() != null)
+			if (fieldText(nodelist.item(i)) != null)
 				result.add(nodelist.item(i));
 
 		}
@@ -319,12 +346,15 @@ public abstract class MedatadaDOMHelper {
 	 * @throws TransformerException if modification fails
 	 */
 	public static Node setNodeText(Node node, String content) throws TransformerException {
-		
-		
-		if ( node.hasChildNodes() ) {
-			node.removeChild( node.getFirstChild() );
-		}
-		
+        // Replace the entire logical value while preserving comments and other children.
+        for (Node part = node.getFirstChild(); part != null;) {
+            Node next = part.getNextSibling();
+            if (part.getNodeType() == Node.TEXT_NODE || part.getNodeType() == Node.CDATA_SECTION_NODE) {
+                node.removeChild(part);
+            }
+            part = next;
+        }
+
 		Text text = node.getOwnerDocument().createTextNode(content);
 		node.appendChild(text);
 		return node;
@@ -339,18 +369,7 @@ public abstract class MedatadaDOMHelper {
 	 * @return the DocumentBuilder for the current thread
 	 */
 	protected static DocumentBuilder obtainThreadBuider() {
-
-		DocumentBuilder builder = builderMap.get(Thread.currentThread().getName());
-		if (builder == null) {
-			try {
-				builder = factory.newDocumentBuilder();
-			} catch (ParserConfigurationException e) {
-				e.printStackTrace();
-				return null;
-			}
-			builderMap.put(Thread.currentThread().getName(), builder);
-		}
-		return builder;
+		return builders.get();
 	}
 
 	/**

@@ -44,8 +44,13 @@ SQLite connections. It rejects non-empty WAL files instead of exporting stale
 data, verifies source consistency and records per-record failures. Mapping
 profiles, package layouts and the enrichment-return contract are described in
 [the export guide](../docs/METADATA_EXPORT.md) and
-[the exchange format](../docs/METADATA_EXCHANGE_FORMAT.md). Importing returned
-enrichments is not implemented by this export flow.
+[the exchange format](../docs/METADATA_EXCHANGE_FORMAT.md).
+
+`export(request, previousDirectory)` compares the current LGK to a complete
+v2 package, reading the previous `records.sqlite` or cumulative
+`inventory.sqlite`. It emits only additions and updates. Read the new
+inventory's `removed` table even when there are zero exported records.
+The existing `export(request)` continues to produce a full export.
 
 ## 📄 License
 

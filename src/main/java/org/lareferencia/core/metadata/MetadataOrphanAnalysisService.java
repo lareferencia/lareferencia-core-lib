@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -20,9 +22,11 @@ import org.springframework.stereotype.Service;
 import com.google.common.hash.BloomFilter;
 import com.google.common.hash.Funnels;
 
-/** Read-only reachability analysis for one metadata-store namespace (one network). */
+/** Reachability analysis and bounded cleanup for one metadata-store namespace (one network). */
 @Service
 public class MetadataOrphanAnalysisService {
+    public static final long DEFAULT_MAX_ENTRIES = 5_000_000L;
+    public static final long DEFAULT_MAX_DELETES = 1_000_000L;
     private static final double FALSE_POSITIVE_PROBABILITY = 0.01d;
     private final IMetadataStore metadataStore;
     private final CatalogDatabaseManager catalogDatabases;
@@ -42,22 +46,16 @@ public class MetadataOrphanAnalysisService {
 
     public MetadataOrphanAnalysis analyze(List<SnapshotMetadata> protectedSnapshots)
             throws IOException, MetadataRecordStoreException {
-        BloomFilter<CharSequence> retained = retainedHashes(protectedSnapshots);
-        AtomicLong oaiCount = new AtomicLong();
-        AtomicLong validationCount = new AtomicLong();
-        for (SnapshotMetadata snapshot : protectedSnapshots) collect(snapshot, retained, oaiCount, validationCount);
-        if (oaiCount.get() == 0 && validationCount.get() == 0) {
-            throw new IOException("No metadata references were loaded from protected snapshots "
-                    + protectedSnapshots.stream().map(SnapshotMetadata::getSnapshotId).toList());
-        }
+        var references = loadReferences(protectedSnapshots, () -> false);
         AtomicLong scanned = new AtomicLong();
         AtomicLong candidates = new AtomicLong();
         metadataStore.forEachHash(protectedSnapshots.get(0), hash -> {
+            if (Thread.currentThread().isInterrupted()) throw new CancellationException();
             scanned.incrementAndGet();
-            if (!retained.mightContain(hash)) candidates.incrementAndGet();
+            if (!references.hashes().mightContain(hash)) candidates.incrementAndGet();
         });
         return new MetadataOrphanAnalysis(protectedSnapshots.stream().map(SnapshotMetadata::getSnapshotId).toList(),
-                oaiCount.get(), validationCount.get(), scanned.get(), candidates.get(), FALSE_POSITIVE_PROBABILITY);
+                references.originals(), references.published(), scanned.get(), candidates.get(), FALSE_POSITIVE_PROBABILITY);
     }
 
     /**
@@ -74,17 +72,16 @@ public class MetadataOrphanAnalysisService {
     /** Same cleanup operation with optional progress notifications for a worker UI. */
     public MetadataOrphanCleanup cleanup(List<SnapshotMetadata> protectedSnapshots, long maxMetadataEntries,
             long maxDeletes, Consumer<MetadataOrphanCleanupProgress> progress) throws IOException, MetadataRecordStoreException {
+        return cleanup(protectedSnapshots, maxMetadataEntries, maxDeletes, progress, () -> false);
+    }
+
+    /** Cancellation during preparation discards all candidates. Committed deletes cannot be undone. */
+    public MetadataOrphanCleanup cleanup(List<SnapshotMetadata> protectedSnapshots, long maxMetadataEntries,
+            long maxDeletes, Consumer<MetadataOrphanCleanupProgress> progress, BooleanSupplier cancelled)
+            throws IOException, MetadataRecordStoreException {
         if (maxMetadataEntries < 1 || maxDeletes < 1)
             throw new IllegalArgumentException("Metadata cleanup limits must be greater than zero");
-        BloomFilter<CharSequence> retained = retainedHashes(protectedSnapshots);
-        AtomicLong oaiCount = new AtomicLong();
-        AtomicLong validationCount = new AtomicLong();
-        for (SnapshotMetadata snapshot : protectedSnapshots) collect(snapshot, retained, oaiCount, validationCount);
-        if (oaiCount.get() == 0 && validationCount.get() == 0) {
-            throw new IOException("No metadata references were loaded from protected snapshots "
-                    + protectedSnapshots.stream().map(SnapshotMetadata::getSnapshotId).toList());
-        }
-
+        var references = loadReferences(protectedSnapshots, cancelled);
         AtomicLong scanned = new AtomicLong();
         AtomicLong candidates = new AtomicLong();
         AtomicBoolean scanLimitReached = new AtomicBoolean(false);
@@ -92,8 +89,10 @@ public class MetadataOrphanAnalysisService {
         notify(progress, "SCANNING", 0, 0, 0, maxMetadataEntries, maxDeletes);
         try {
             metadataStore.forEachHash(protectedSnapshots.get(0), hash -> {
-                if (scanned.incrementAndGet() > maxMetadataEntries) throw new ScanLimitReachedException();
-                if (!retained.mightContain(hash)) {
+                checkCancellation(cancelled);
+                if (scanned.get() >= maxMetadataEntries) throw new ScanLimitReachedException();
+                scanned.incrementAndGet();
+                if (!references.hashes().mightContain(hash)) {
                     long candidate = candidates.incrementAndGet();
                     if (candidate <= maxDeletes) deletions.add(hash);
                 }
@@ -103,15 +102,18 @@ public class MetadataOrphanAnalysisService {
             scanLimitReached.set(true);
         }
 
+        checkCancellation(cancelled);
         AtomicLong deleted = new AtomicLong();
         SnapshotMetadata namespace = protectedSnapshots.get(0);
         notify(progress, "DELETING", scanned.get(), candidates.get(), 0, maxMetadataEntries, maxDeletes);
         for (String hash : deletions) {
+            checkCancellation(cancelled);
             if (metadataStore.deleteMetadata(namespace, hash)) deleted.incrementAndGet();
             notify(progress, "DELETING", scanned.get(), candidates.get(), deleted.get(), maxMetadataEntries, maxDeletes);
         }
+        checkCancellation(cancelled);
         MetadataOrphanCleanup result = new MetadataOrphanCleanup(protectedSnapshots.stream().map(SnapshotMetadata::getSnapshotId).toList(),
-                oaiCount.get(), validationCount.get(), scanned.get(), candidates.get(), deleted.get(),
+                references.originals(), references.published(), scanned.get(), candidates.get(), deleted.get(),
                 scanLimitReached.get(), candidates.get() > maxDeletes, maxMetadataEntries, maxDeletes,
                 FALSE_POSITIVE_PROBABILITY);
         notify(progress, "COMPLETED", scanned.get(), candidates.get(), deleted.get(), maxMetadataEntries, maxDeletes);
@@ -124,41 +126,63 @@ public class MetadataOrphanAnalysisService {
                 maxMetadataEntries, maxDeletes));
     }
 
-    private BloomFilter<CharSequence> retainedHashes(List<SnapshotMetadata> protectedSnapshots) throws IOException {
-        if (protectedSnapshots == null || protectedSnapshots.isEmpty())
+    private record References(BloomFilter<CharSequence> hashes, long originals, long published) {}
+
+    /** Preview and deletion must both read every protected catalog before scanning the shared store. */
+    private References loadReferences(List<SnapshotMetadata> snapshots, BooleanSupplier cancelled) throws IOException {
+        if (snapshots == null || snapshots.isEmpty())
             throw new IllegalArgumentException("At least one protected snapshot is required");
-        // Open every protected database before counting or scanning the metadata store.
-        // Missing files and unreadable databases must abort the complete operation.
-        for (SnapshotMetadata snapshot : protectedSnapshots) {
+        long count = 0;
+        for (SnapshotMetadata snapshot : snapshots) {
+            checkCancellation(cancelled);
             catalogDatabases.openSnapshotForRead(snapshot);
             validationDatabases.openSnapshotForRead(snapshot);
+            try (var records = oaiRecords.streamAllRequired(snapshot)) {
+                count += countRows(records, cancelled);
+            }
+            try (var records = validationRecords.streamAllRequired(snapshot.getSnapshotId())) {
+                count += countRows(records, cancelled);
+            }
         }
-        long references = 0;
-        for (SnapshotMetadata snapshot : protectedSnapshots) references += countReferences(snapshot);
-        long expected = Math.max(1L, references);
-        return BloomFilter.create(Funnels.stringFunnel(StandardCharsets.UTF_8), expected, FALSE_POSITIVE_PROBABILITY);
+
+        BloomFilter<CharSequence> hashes = BloomFilter.create(Funnels.stringFunnel(StandardCharsets.UTF_8),
+                Math.max(1L, count), FALSE_POSITIVE_PROBABILITY);
+        long originals = 0;
+        long published = 0;
+        for (SnapshotMetadata snapshot : snapshots) {
+            try (var records = oaiRecords.streamAllRequired(snapshot)) {
+                originals += retain(records.map(OAIRecord::getOriginalMetadataHash), hashes, cancelled);
+            }
+            try (var records = validationRecords.streamAllRequired(snapshot.getSnapshotId())) {
+                published += retain(records.map(ValidationRecord::getPublishedMetadataHash), hashes, cancelled);
+            }
+        }
+        checkCancellation(cancelled);
+        if (originals == 0 && published == 0) {
+            throw new IOException("No metadata references were loaded from protected snapshots "
+                    + snapshots.stream().map(SnapshotMetadata::getSnapshotId).toList());
+        }
+        return new References(hashes, originals, published);
     }
 
-    private long countReferences(SnapshotMetadata snapshot) throws IOException {
-        long count;
-        try (Stream<OAIRecord> records = oaiRecords.streamAllRequired(snapshot)) {
-            count = records.count();
-        }
-        try (Stream<ValidationRecord> records = validationRecords.streamAllRequired(snapshot.getSnapshotId())) {
-            return count + records.count();
-        }
+    private long countRows(Stream<?> records, BooleanSupplier cancelled) {
+        return records.mapToLong(row -> {
+            checkCancellation(cancelled);
+            return 1L;
+        }).sum();
     }
 
-    private void collect(SnapshotMetadata snapshot, BloomFilter<CharSequence> retained, AtomicLong oaiCount,
-            AtomicLong validationCount) throws IOException {
-        try (Stream<OAIRecord> records = oaiRecords.streamAllRequired(snapshot)) {
-            records.map(OAIRecord::getOriginalMetadataHash).filter(hash -> hash != null && !hash.isBlank())
-                    .forEach(hash -> { retained.put(hash); oaiCount.incrementAndGet(); });
-        }
-        try (Stream<ValidationRecord> records = validationRecords.streamAllRequired(snapshot.getSnapshotId())) {
-            records.map(ValidationRecord::getPublishedMetadataHash).filter(hash -> hash != null && !hash.isBlank())
-                    .forEach(hash -> { retained.put(hash); validationCount.incrementAndGet(); });
-        }
+    private long retain(Stream<String> values, BloomFilter<CharSequence> hashes, BooleanSupplier cancelled) {
+        return values.mapToLong(hash -> {
+            checkCancellation(cancelled);
+            if (hash == null || hash.isBlank()) return 0L;
+            hashes.put(hash);
+            return 1L;
+        }).sum();
+    }
+
+    private void checkCancellation(BooleanSupplier cancelled) {
+        if (Thread.currentThread().isInterrupted() || cancelled.getAsBoolean()) throw new CancellationException();
     }
 
     public record MetadataOrphanAnalysis(List<Long> protectedSnapshotIds, long oaiReferences,

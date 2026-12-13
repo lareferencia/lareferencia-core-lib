@@ -42,14 +42,23 @@ public class MetadataExportService {
     }
     @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public Result export(ExportRequest request) throws Exception {
+        return export(request, null);
+    }
+
+    /** Compare against an immutable export without changing the full-export request contract. */
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public Result export(ExportRequest request, Path sinceExport) throws Exception {
         if (request.output() == null) throw new IllegalArgumentException("output is required");
         XoaiExportMapping mapping = request.mapping() == null ? null : validateMapping(request.mapping());
         var selection = resolver.resolve(request);
         String exportId = "exp-" + UUID.randomUUID();
         Path root = request.output().toAbsolutePath().normalize().resolve(exportId);
-        Files.createDirectories(root.getParent()); Files.createDirectory(root);
         ObjectNode manifest = manifest(exportId, request, selection);
-        long attempted = 0, exported = 0, filtered = 0, errors = 0;
+        if (mapping != null) manifest.put("mappingHash", XoaiExportMapping.canonicalHash(mapping.specification()));
+        ExportBaseline base = sinceExport == null ? null : ExportBaseline.read(sinceExport, manifest);
+        Files.createDirectories(root.getParent()); Files.createDirectory(root);
+        Path inventoryFile = root.resolve("inventory.sqlite.tmp");
+        long attempted = 0, exported = 0, filtered = 0, errors = 0, filteredByMapping = 0;
         Exception failure = null;
         ExportBatchWriter batches = new ExportBatchWriter(root, request);
         Path errorFile = root.resolve("errors.jsonl.tmp"), indexFile = root.resolve("records.sqlite.tmp");
@@ -57,9 +66,9 @@ public class MetadataExportService {
             ExportJson.write(root.resolve("manifest.json"), manifest);
             if (mapping != null) {
                 ExportJson.write(root.resolve("mapping.json"), mapping.specification());
-                manifest.put("mappingHash", XoaiExportMapping.canonicalHash(mapping.specification()));
             }
-            try (ExportRecordIndex index = new ExportRecordIndex(indexFile);
+            try (ExportInventory inventory = base == null ? null : new ExportInventory(inventoryFile, base);
+                    ExportRecordIndex index = new ExportRecordIndex(indexFile);
                     BufferedWriter errorWriter = Files.newBufferedWriter(errorFile, StandardCharsets.UTF_8);
                     ExportBatchWriter writer = batches) {
                 for (var source : selection.sources()) {
@@ -67,39 +76,59 @@ public class MetadataExportService {
                     long sourceAttempted = 0, sourceExported = 0, sourceFiltered = 0, sourceErrors = 0;
                     log.info("Export {}: source {} ({}): started", exportId, source.reference(), source.acronym());
                     try (ExportCatalogReader catalog = new ExportCatalogReader(source, needsValidation(request))) {
+                        if (inventory != null) inventory.beginSource(source.acronym());
                         ExportCatalogReader.Row row;
                         while ((row = catalog.next()) != null) {
                             if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Export interrupted");
+                            var previous = inventory == null ? null : inventory.match(row);
+                            String hash = selectedHash(row, request.variant());
+                            ObjectNode envelope = null;
+                            Prepared prepared = null;
+                            String status = "FILTERED", errorMessage = null;
+                            try {
+                                validateRow(row, request);
+                                if (inventory != null && inventory.reuse(previous, row, hash, request.validOnly())) continue;
+                                envelope = envelope(exportId, source, row, request.variant());
+                                if (!request.validOnly() || Boolean.TRUE.equals(row.valid())) {
+                                    prepared = prepare(envelope, source, request, mapping);
+                                    if (prepared == null) filteredByMapping++;
+                                }
+                            } catch (RecordFailure e) {
+                                if (envelope == null) envelope = envelope(exportId, source, row, request.variant());
+                                status = "ERROR";
+                                errorMessage = e.getMessage();
+                                ObjectNode error = compact(envelope); error.remove("data");
+                                error.put("error", errorMessage);
+                                errorWriter.write(ExportJson.JSON.writeValueAsString(error)); errorWriter.newLine();
+                            }
+                            ExportBatchWriter.Location location = null;
+                            if (prepared != null) {
+                                String partition = request.partitionBy().equals("none") ? "data" : PathUtils.sanitizeNetworkAcronym(source.acronym());
+                                location = writer.write(partition, PathUtils.sanitizeNetworkAcronym(source.acronym()) + "_" + row.id(), prepared.bytes());
+                                status = "EXPORTED";
+                                exported++; sourceExported++;
+                            } else if (status.equals("FILTERED")) {
+                                filtered++; sourceFiltered++;
+                            } else {
+                                errors++; sourceErrors++;
+                            }
+                            index.add(envelope, row, status, location, errorMessage);
+                            if (inventory != null) inventory.record(previous, row, hash, status);
                             attempted++; sourceAttempted++;
                             if (attempted % PROGRESS_INTERVAL == 0)
                                 log.info("Export {}: attempted {}, exported {}, filtered {}, errors {}",
                                         exportId, attempted, exported, filtered, errors);
-                            ObjectNode envelope = envelope(exportId, source, row, request.variant());
-                            Prepared prepared;
-                            try {
-                                validateRow(row, request);
-                                if (request.validOnly() && !Boolean.TRUE.equals(row.valid())) {
-                                    index.add(envelope, row, "FILTERED", null, null); filtered++; sourceFiltered++; continue;
-                                }
-                                prepared = prepare(envelope, source, request, mapping);
-                            } catch (RecordFailure e) {
-                                errors++; sourceErrors++;
-                                ObjectNode error = compact(envelope); error.remove("data");
-                                error.put("error", e.getMessage());
-                                errorWriter.write(ExportJson.JSON.writeValueAsString(error)); errorWriter.newLine();
-                                index.add(envelope, row, "ERROR", null, e.getMessage()); continue;
-                            }
-                            String partition = request.partitionBy().equals("none") ? "data" : PathUtils.sanitizeNetworkAcronym(source.acronym());
-                            var location = writer.write(partition, PathUtils.sanitizeNetworkAcronym(source.acronym()) + "_" + row.id(), prepared.bytes());
-                            index.add(envelope, row, "EXPORTED", location, null); exported++; sourceExported++;
                         }
+                        if (inventory != null) inventory.endSource();
                     }
                     log.info("Export {}: source {} ({}): finished: attempted {}, exported {}, filtered {}, errors {}",
                             exportId, source.reference(), source.acronym(), sourceAttempted, sourceExported, sourceFiltered, sourceErrors);
                     source.verification().verify();
                 }
+                if (inventory != null) inventory.finish((ObjectNode) manifest.get("incremental"), exported, errors);
             }
             for (var source : selection.sources()) source.verification().verify();
+            if (base != null) ExportJson.move(inventoryFile, root.resolve("inventory.sqlite"));
         } catch (Exception e) { failure = e; }
         // Preserve the index and diagnostics even when a package is failed.
         try {
@@ -108,9 +137,16 @@ public class MetadataExportService {
             String status = failure != null ? "FAILED" : errors > 0 ? "PARTIAL" : "COMPLETE";
             manifest.put("status", status).put("finishedAt", Instant.now().toString());
             manifest.putObject("counts").put("attempted", attempted).put("exported", exported).put("filtered", filtered).put("errors", errors);
+            manifest.putObject("filteredBy").put("recordFilter", filteredByMapping).put("validOnly", filtered - filteredByMapping);
             manifest.putObject("warnings").put("oversizedRecords", batches.oversizedRecords);
             if (failure != null) manifest.put("failure", failure.toString());
             ExportJson.writeManifest(root, manifest);
+            if (base != null && status.equals("COMPLETE")) {
+                var changes = manifest.path("incremental");
+                log.info("Export {}: added {}, updated {}, removed {}, unchanged {}, current {}",
+                        exportId, changes.get("added"), changes.get("updated"), changes.get("removed"),
+                        changes.get("unchanged"), changes.get("current"));
+            }
         } catch (Exception e) {
             if (failure == null) failure = e; else failure.addSuppressed(e);
             manifest.put("status", "FAILED").put("failure", failure.toString());
@@ -139,7 +175,7 @@ public class MetadataExportService {
                     try {
                         validateRow(row, request);
                         if (request.validOnly() && !Boolean.TRUE.equals(row.valid())) continue;
-                        prepare(envelope, source, request, mapping); records.add(compact(envelope));
+                        if (prepare(envelope, source, request, mapping) != null) records.add(compact(envelope));
                     } catch (RecordFailure e) { errors.add(compact(envelope).put("error", e.getMessage())); }
                 }
             }
@@ -165,7 +201,9 @@ public class MetadataExportService {
             String xml = metadata.getMetadata(source.metadata(), hash);
             if (xml == null) throw new IllegalArgumentException("Metadata store returned null");
             if (mapping != null) {
-                ObjectNode data = mapping.project(xml); envelope.set("data", data);
+                var data = mapping.projectIfSelected(ExportXml.parse(xml));
+                if (data.isEmpty()) return null;
+                envelope.set("data", data.get());
                 return new Prepared(ExportJson.JSON.writeValueAsBytes(compact(envelope)));
             }
             var document = ExportXml.parse(xml);
@@ -191,11 +229,14 @@ public class MetadataExportService {
         if (envelope.has("data")) result.set("data", envelope.get("data"));
         return result;
     }
+    private static String selectedHash(ExportCatalogReader.Row row, String variant) {
+        return variant.equals("original") ? row.originalHash() : row.publishedHash();
+    }
     private static ObjectNode envelope(String exportId, ExportSourceResolver.Source source, ExportCatalogReader.Row row, String variant) {
         ObjectNode node = ExportJson.object(); node.put("exportId", exportId).put("recordKey", source.acronym() + "_" + row.id());
         node.putObject("source").put("network", source.acronym()).put("catalogId", row.id()).put("identifier", row.identifier())
                 .put("snapshotRef", source.reference()).put("originalMetadataHash", row.originalHash());
-        node.putObject("input").put("variant", variant).put("metadataHash", variant.equals("original") ? row.originalHash() : row.publishedHash());
+        node.putObject("input").put("variant", variant).put("metadataHash", selectedHash(row, variant));
         return node;
     }
     private static ObjectNode manifest(String exportId, ExportRequest request, ExportSourceResolver.Selection selection) {

@@ -86,6 +86,41 @@ class MetadataStoreFSImplTest {
                        hash + ".xml.gz");
     }
 
+    @Test
+    void concurrentWritersCanImmediatelyReadEveryReturnedHash() throws Exception {
+        String xml = "<record>" + "AB𠮷".repeat(150000) + "</record>";
+        String hash = "ABC123456789";
+        hashingHelper.setNextHash(hash);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            var results = new java.util.ArrayList<java.util.concurrent.Future<String>>();
+            for (int i = 0; i < 8; i++) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    return decompressFile(getExpectedFilePath(store.storeAndReturnHash(testSnapshotMetadata, xml)));
+                }));
+            }
+            start.countDown();
+            for (var result : results) assertEquals(xml, result.get());
+        } finally {
+            pool.shutdownNow();
+        }
+        try (var files = Files.list(getExpectedFilePath(hash).getParentFile().toPath())) {
+            assertEquals(1, files.count());
+        }
+    }
+
+    @Test
+    void failedCompressionLeavesNoPublishedFileAndCanBeRetried() throws Exception {
+        String hash = "ABC123456789";
+        hashingHelper.setNextHash(hash);
+        assertThrows(RuntimeException.class, () -> store.storeAndReturnHash(testSnapshotMetadata, null));
+        assertFalse(getExpectedFilePath(hash).exists());
+        store.storeAndReturnHash(testSnapshotMetadata, "<retry/>");
+        assertEquals("<retry/>", decompressFile(getExpectedFilePath(hash)));
+    }
+
     // Init tests
 
     @Test

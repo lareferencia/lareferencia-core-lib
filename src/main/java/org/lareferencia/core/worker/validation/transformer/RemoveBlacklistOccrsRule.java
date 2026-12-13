@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -41,7 +42,19 @@ import lombok.Setter;
  * in a blacklist.
  * Used to filter out unwanted values from metadata fields.
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Indicá el campo XOAI y los valores que se deben retirar. La regla elimina cada ocurrencia cuyo valor coincide exactamente con un término de la lista. El resto de los valores del campo se conserva.",
+                    example = "Si la lista contiene N/A, en un campo con História, N/A y Arte se conservan História y Arte."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Enter the XOAI field and the values to remove. The rule removes each occurrence whose value exactly matches a listed term. The other values of the field are retained.",
+                    example = "If the list contains N/A, a field containing História, N/A and Arte retains História and Arte."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Indique o campo XOAI e os valores a retirar. A regra remove cada ocorrência cujo valor coincida exatamente com um termo da lista. Os restantes valores do campo são conservados.",
+                    example = "Se a lista contiver N/A, um campo com História, N/A e Arte conserva História e Arte.")
+        })
 public class RemoveBlacklistOccrsRule extends AbstractTransformerRule {
 
 	/**
@@ -75,7 +88,7 @@ public class RemoveBlacklistOccrsRule extends AbstractTransformerRule {
 	public boolean transform(SnapshotMetadata snapshotMetadata, IOAIRecord record, OAIRecordMetadata metadata) {
 		boolean removed = false;
 		for (Node node : metadata.getFieldNodes(fieldName)) {
-			if (blacklist.contains(node.getFirstChild().getNodeValue())) {
+			if (blacklist.contains(MedatadaDOMHelper.fieldText(node))) {
 				metadata.removeNode(node);
 				removed = true;
 			}

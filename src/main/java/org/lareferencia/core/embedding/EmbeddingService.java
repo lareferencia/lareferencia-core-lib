@@ -110,21 +110,13 @@ public class EmbeddingService implements IEmbeddingService {
             .map(EmbeddingData::getEmbedding)
             .toList();
 
-        if (embeddings == null || embeddings.isEmpty()) {
-          logger.warn(MessageFormat.format("Embedding API returned empty vector for text: {0}", textForEmbedding));
+        int expectedCount = textForEmbedding instanceof List<?> texts ? texts.size() : 1;
+        if (embeddings.size() != expectedCount || embeddings.stream()
+                .anyMatch(vector -> vector == null || vector.size() != embeddingModelDimension)) {
+          logger.warn("Expected {} vectors of dimension {} from the embedding provider",
+                  expectedCount, embeddingModelDimension);
           return Optional.empty();
         }
-
-        logger.debug(MessageFormat.format("Count of vectors: {0}", embeddings.size()));
-
-        var vectorsDimension = embeddings.get(0).size();
-
-        if (vectorsDimension != embeddingModelDimension) {
-          logger.warn(MessageFormat.format(
-              "Embedding dimension mismatch: expected {0}, got {1}.", embeddingModelDimension, vectorsDimension));
-          return Optional.empty();
-        }
-
         return Optional.of(embeddings);
       }
     } catch (Exception e) {

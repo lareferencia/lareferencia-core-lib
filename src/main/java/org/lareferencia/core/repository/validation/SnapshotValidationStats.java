@@ -163,6 +163,7 @@ public class SnapshotValidationStats {
 
         if (record.getRuleResults() != null) {
             for (Map.Entry<Long, Boolean> entry : record.getRuleResults().entrySet()) {
+                if (entry.getValue() == null) continue;
                 Long ruleID = entry.getKey();
                 String ruleIdStr = ruleID.toString();
                 boolean isValid = entry.getValue();

@@ -178,9 +178,17 @@ public class ValidationDatabaseManager {
         logger.debug("VALIDATION DB: Opened database for reading - snapshot {} (WAL mode)", snapshotId);
     }
 
+    private Path databasePath(SnapshotMetadata metadata) {
+        return Paths.get(PathUtils.getSnapshotPath(basePath, metadata), VALIDATION_SUBDIR, DB_FILENAME);
+    }
+
+    boolean hasDatabase(SnapshotMetadata metadata) {
+        return Files.isRegularFile(databasePath(metadata));
+    }
+
     /** Opens an existing snapshot without applying schema migrations. */
     Connection openReadOnlyConnection(SnapshotMetadata metadata) throws SQLException {
-        Path database = Paths.get(PathUtils.getSnapshotPath(basePath, metadata), VALIDATION_SUBDIR, DB_FILENAME);
+        Path database = databasePath(metadata);
         var config = new org.sqlite.SQLiteConfig();
         config.setReadOnly(true);
         return DriverManager.getConnection("jdbc:sqlite:" + database.toAbsolutePath(), config.toProperties());

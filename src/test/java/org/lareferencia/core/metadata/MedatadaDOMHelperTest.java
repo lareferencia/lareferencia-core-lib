@@ -365,6 +365,19 @@ class MedatadaDOMHelperTest {
         }
     }
 
+    @Test
+    void readsAndReplacesTheLogicalTextAcrossCdataAndComments() throws Exception {
+        var field = testDocument.createElement("field");
+        field.appendChild(testDocument.createTextNode("A"));
+        field.appendChild(testDocument.createCDATASection("B"));
+        field.appendChild(testDocument.createComment("ignored"));
+        field.appendChild(testDocument.createTextNode("C"));
+        assertEquals("ABC", MedatadaDOMHelper.fieldText(field));
+        MedatadaDOMHelper.setNodeText(field, "replacement");
+        assertEquals("replacement", MedatadaDOMHelper.fieldText(field));
+        assertEquals(Node.COMMENT_NODE, field.getFirstChild().getNodeType());
+    }
+
     // ========== Remove Node and Empty Parents Tests ==========
 
     @Test

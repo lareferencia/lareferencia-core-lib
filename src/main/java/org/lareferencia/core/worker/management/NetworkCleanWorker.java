@@ -27,6 +27,7 @@ import org.lareferencia.core.repository.jpa.NetworkRepository;
 import org.lareferencia.core.service.validation.IValidationStatisticsService;
 import org.lareferencia.core.service.validation.ValidationStatisticsException;
 import org.lareferencia.core.metadata.ISnapshotStore;
+import org.lareferencia.core.metadata.SnapshotRetention;
 import org.lareferencia.core.worker.BaseWorker;
 import org.lareferencia.core.worker.NetworkRunningContext;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -97,38 +98,35 @@ public class NetworkCleanWorker extends BaseWorker<NetworkRunningContext> {
 		totalSnapshots = snapshotIds.size();
 		processedSnapshots = 0;
 
-		// si no es una limpiza total debe identificar el ultimo snapshot cosechado y el
-		// ultimo válido para no limpiarlos
 		if (!deleteEntireNetwork) {
+			var retention = SnapshotRetention.select(snapshotStore, network.getId());
+			if (retention.protectedIds().isEmpty()) {
+				status = "Skipped: no valid snapshot";
+				return;
+			}
+			// Resolve both protected snapshots before removing any historical data.
+			retention.protectedSnapshots(snapshotStore);
+			totalSnapshots = (int) snapshotIds.stream().filter(id -> !retention.protectedIds().contains(id)).count();
 
-			logger.info("Running Network/Repository cleanning process: " + network.getAcronym());
-
-			Long lgkSnapshotID = snapshotStore.findLastGoodKnownSnapshot(network);
-			Long lhSnapshotID = snapshotStore.findLastHarvestingSnapshot(network);
-			totalSnapshots = (int) snapshotIds.stream()
-					.filter(snapshotId -> !snapshotId.equals(lgkSnapshotID) && !snapshotId.equals(lhSnapshotID)).count();
-
-			// clean all snapshot data except last harvested and last good known snapshots
 			for (Long snapshotId : snapshotIds) {
-				// si no es el lgk ni lh
-				if (!snapshotId.equals(lgkSnapshotID) && !snapshotId.equals(lhSnapshotID)) {
-
-					try {
-						cleanSnapshotStatsData(snapshotId);
-						catalogRepo.deleteSnapshot(snapshotStore.getSnapshotMetadata(snapshotId));
-						snapshotStore.cleanSnapshotData(snapshotId);
-
-					} catch (Exception e) { // Broadened to catch IOException too
-						logger.error("Error cleaning snapshot " + snapshotId + ": " + e.getMessage(), e);
-					}
-					processedSnapshots++;
-					updateStatus("Cleaning snapshots");
-
+				if (retention.protectedIds().contains(snapshotId)) continue;
+				if (stopRequested()) return;
+				try {
+					var snapshot = retention.requireSnapshot(snapshotStore, snapshotId);
+					if (stopRequested()) return;
+					// Finish the current snapshot before honoring a stop between snapshots.
+					cleanSnapshotStatsData(snapshotId);
+					catalogRepo.deleteSnapshot(snapshot);
+					snapshotStore.cleanSnapshotData(snapshotId);
+				} catch (Exception e) {
+					status = "Failed cleaning snapshot " + snapshotId;
+					throw new IllegalStateException(status, e);
 				}
+				processedSnapshots++;
+				updateStatus("Cleaning snapshots");
 			}
 			status = "Completed cleanup: " + processedSnapshots + "/" + totalSnapshots + " snapshots";
-
-		} else { // caso de borrado completo de la red
+		} else {
 			logger.info("Deleting the entire network/repository: " + network.getAcronym());
 
 			// limpia todos los snapshots
@@ -157,6 +155,12 @@ public class NetworkCleanWorker extends BaseWorker<NetworkRunningContext> {
 	@Override
 	public String getStatus() {
 		return status;
+	}
+
+	private boolean stopRequested() {
+		if (!isCancellationRequested()) return false;
+		status = "Cancelled after " + processedSnapshots + " snapshots";
+		return true;
 	}
 
 	private void updateStatus(String phase) {

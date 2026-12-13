@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,7 +44,19 @@ import lombok.Setter;
  * Useful for normalizing controlled vocabulary fields that may contain repeated
  * values.
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Ingresá los términos en orden de preferencia. Entre las ocurrencias del campo que pertenecen al vocabulario se conserva una del término mejor situado. Las ocurrencias ajenas al vocabulario se mantienen.",
+                    example = "Si la preferencia es doctoralThesis antes de thesis y el campo contiene thesis, Texto y doctoralThesis, se conservan Texto y doctoralThesis."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Enter the terms in preference order. Among field occurrences belonging to the vocabulary, the rule keeps one occurrence of the highest-ranked term present. Values outside the vocabulary are retained.",
+                    example = "If doctoralThesis ranks above thesis and the field contains thesis, Texto and doctoralThesis, the result retains Texto and doctoralThesis."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Introduza os termos por ordem de preferência. Entre as ocorrências do vocabulário conserva-se uma ocorrência do termo presente com maior prioridade. Os valores que não constam do vocabulário são conservados.",
+                    example = "Se doctoralThesis tiver prioridade sobre thesis e o campo contiver thesis, Texto e doctoralThesis, conservam-se Texto e doctoralThesis.")
+        })
 public class RemoveDuplicateVocabularyOccrsRule extends AbstractTransformerRule {
 
 	/**
@@ -87,7 +100,7 @@ public class RemoveDuplicateVocabularyOccrsRule extends AbstractTransformerRule 
 		int bestRank = Integer.MAX_VALUE;
 		boolean removed = false;
 		for (Node node : metadata.getFieldNodes(fieldName)) {
-			int rank = vocabulary.indexOf(node.getFirstChild().getNodeValue());
+			int rank = vocabulary.indexOf(MedatadaDOMHelper.fieldText(node));
 			if (rank < 0) {
 				continue;
 			}

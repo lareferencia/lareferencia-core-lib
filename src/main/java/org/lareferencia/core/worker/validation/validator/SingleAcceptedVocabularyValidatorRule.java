@@ -46,7 +46,20 @@ import org.lareferencia.core.worker.validation.ValidatorRuleResult;
  * The inherited quantifier does not change this fixed cardinality policy.
  */
 @Getter
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "vocabularies",
+        fixedQuantifier = "ONE_ONLY",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Cargá el vocabulario completo y marcá los términos aceptados. Debe haber exactamente una ocurrencia del vocabulario y debe ser aceptada. Los términos de otros vocabularios pueden declararse para excluirlos de los diagnósticos.",
+                    example = "Si book se acepta y article pertenece al mismo vocabulario, un único book cumple. Dos ocurrencias de book fallan aunque tengan el mismo texto."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Load the complete vocabulary and mark which terms are accepted. Exactly one vocabulary occurrence must be present and it must be accepted. Terms from other vocabularies can be listed to omit them from diagnostics.",
+                    example = "If book is accepted and article belongs to the same vocabulary, a single book passes. Two occurrences of book fail even though their text is identical."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Carregue o vocabulário completo e assinale os termos aceites. Tem de existir exatamente uma ocorrência do vocabulário e esta tem de ser aceite. Pode indicar termos de outros vocabulários para os excluir dos diagnósticos.",
+                    example = "Se book for aceite e article pertencer ao mesmo vocabulário, uma única ocorrência de book cumpre. Duas ocorrências de book falham mesmo tendo texto idêntico.")
+        })
 public class SingleAcceptedVocabularyValidatorRule extends AbstractValidatorRule {
     private static final int MAX_RESULT_TEXT_LENGTH = 255;
 
@@ -117,7 +130,7 @@ public class SingleAcceptedVocabularyValidatorRule extends AbstractValidatorRule
         List<String> occurrences = metadata.getFieldOcurrences(fieldname);
         int matches = 0;
         boolean accepted = false;
-        StringJoiner report = new StringJoiner(" · ").setEmptyValue("no_reportable_values_found");
+        StringJoiner report = new StringJoiner(" · ");
         for (String value : occurrences) {
             Boolean termAccepted = acceptedByValue.get(value);
             if (termAccepted != null) {
@@ -130,9 +143,11 @@ public class SingleAcceptedVocabularyValidatorRule extends AbstractValidatorRule
         boolean valid = matches == 1 && accepted;
         List<ContentValidatorResult> details = new ArrayList<>();
         if (matches > 0) {
-            details.add(new ContentValidatorResult(valid, report.toString()));
+            details.add(report.length() == 0
+                    ? ContentValidatorResult.diagnostic(valid, ValidationDiagnostic.NO_REPORTABLE_VALUES)
+                    : new ContentValidatorResult(valid, report.toString()));
         } else if (occurrences.isEmpty()) {
-            details.add(new ContentValidatorResult(false, "no_occurrences_found"));
+            details.add(ContentValidatorResult.diagnostic(false, ValidationDiagnostic.NO_OCCURRENCES));
         } else {
             // Only report unrecognized values when there are no vocabulary matches.
             boolean hasUnrecognizedValues = false;
@@ -142,8 +157,8 @@ public class SingleAcceptedVocabularyValidatorRule extends AbstractValidatorRule
                 if (reportable(value)) details.add(new ContentValidatorResult(false, value));
             }
             if (details.isEmpty()) {
-                details.add(new ContentValidatorResult(false, hasUnrecognizedValues
-                        ? "no_reportable_values_found" : "no_vocabulary_occurrences_found"));
+                details.add(ContentValidatorResult.diagnostic(false, hasUnrecognizedValues
+                        ? ValidationDiagnostic.NO_REPORTABLE_VALUES : ValidationDiagnostic.NO_VOCABULARY_OCCURRENCES));
             }
         }
         ValidatorRuleResult result = new ValidatorRuleResult();

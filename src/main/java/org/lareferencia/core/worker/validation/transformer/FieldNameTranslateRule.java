@@ -21,6 +21,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -40,7 +41,19 @@ import org.w3c.dom.Node;
  * 
  * @author LA Referencia Team
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "mapping",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Indicá los campos XOAI de origen y destino. Cada valor procesado pasa al destino y su nodo original se elimina. Para campos con más de 101 ocurrencias, activá la opción de procesarlas todas.",
+                    example = "Con origen dc.creator.none y destino dc.contributor.author, «Ana Lima» pasa al campo de autor."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Set the source and destination XOAI fields. Each processed value moves to the destination and its source node is removed. Enable processing all occurrences for fields with more than 101 values.",
+                    example = "With source dc.creator.none and destination dc.contributor.author, “Ana Lima” moves to the author field."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Indique os campos XOAI de origem e destino. Cada valor processado passa para o destino e o nó de origem é removido. Para campos com mais de 101 ocorrências, ative a opção de as processar todas.",
+                    example = "Com origem dc.creator.none e destino dc.contributor.author, «Ana Lima» passa para o campo de autor.")
+        })
 public class FieldNameTranslateRule extends AbstractTransformerRule {
 
 	private static final int LEGACY_OCCURRENCE_LIMIT = 101;
@@ -48,7 +61,7 @@ public class FieldNameTranslateRule extends AbstractTransformerRule {
     @Getter
     @Setter
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-    @SchemaProperty(defaultValue = "false", order = 3)
+    @SchemaProperty(defaultValue = "false", omitDefaultOnWrite = true, order = 3)
     private boolean processAllOccurrences;
 
 	@Setter
@@ -88,7 +101,7 @@ public class FieldNameTranslateRule extends AbstractTransformerRule {
 			// System.out.println( metadata.toString() );
 
 			// Agrega instancia target con el contenido a reemplazar
-			String occr = node.getFirstChild().getNodeValue();
+			String occr = MedatadaDOMHelper.fieldText(node);
 			metadata.addFieldOcurrence(this.getTargetFieldName(), occr);
 
 			// System.out.println( metadata.toString() );

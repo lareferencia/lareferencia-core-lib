@@ -202,7 +202,7 @@ public class SnapshotStoreSQLImpl implements ISnapshotStore {
 			}
 
 		} catch (SnapshotStoreException e) {
-			logger.error("SNAPSHOT STORE: Error cleaning snapshot {}: {}", snapshotId, e.getMessage());
+			throw new IllegalStateException("Cannot mark snapshot " + snapshotId + " as cleaned", e);
 		}
 	}
 

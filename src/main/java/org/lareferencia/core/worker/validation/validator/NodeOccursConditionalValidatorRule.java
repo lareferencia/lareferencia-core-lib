@@ -44,7 +44,19 @@ import lombok.Setter;
  * on configuration.
  */
 @JsonTypeInfo(use = JsonTypeInfo.Id.CLASS, include = As.PROPERTY, property = "@class")
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "conditions",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Seleccioná con XPath los elementos de valor del XML. La regla cuenta los elementos cuyo primer hijo es un nodo de texto y compara el total con el cuantificador. Un elemento sin hijos no aporta una ocurrencia.",
+                    example = "Usá //*[@name='title']//*[@name='value'] con «Exactamente uno». Un valor de título con texto cumple. Dos valores de título con texto hacen fallar la regla."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Select XML value elements with XPath. The rule counts elements whose first child is a text node and compares the total with the quantifier. An element with no children contributes no occurrence.",
+                    example = "Use //*[@name='title']//*[@name='value'] with “Exactly one”. One title value containing text passes. Two title values containing text make the rule fail."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Selecione com XPath os elementos de valor do XML. A regra conta os elementos cujo primeiro filho é um nó de texto e compara o total com o quantificador. Um elemento sem filhos não conta como ocorrência.",
+                    example = "Use //*[@name='title']//*[@name='value'] com «Exatamente uma». O registo cumpre se tiver um único valor de título com texto. Com dois, a regra falha.")
+        })
 public class NodeOccursConditionalValidatorRule extends AbstractValidatorRule {
 
     private static Logger logger = LogManager.getLogger(NodeOccursConditionalValidatorRule.class);
@@ -103,10 +115,7 @@ public class NodeOccursConditionalValidatorRule extends AbstractValidatorRule {
 
         // SI NO HAY OCCRS LO INDICA COMO UN VALOR DE RESULTADO
         if (nodes.isEmpty()) {
-            ContentValidatorResult occurrenceResult = new ContentValidatorResult();
-            occurrenceResult.setReceivedValue("no_occurrences_found");
-            occurrenceResult.setValid(false);
-            results.add(occurrenceResult);
+            results.add(ContentValidatorResult.diagnostic(false, ValidationDiagnostic.NO_OCCURRENCES));
         }
 
         result.setRule(this);

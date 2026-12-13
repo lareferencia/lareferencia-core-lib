@@ -22,6 +22,8 @@ package org.lareferencia.core.worker.validation;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Optional;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -92,14 +94,15 @@ public class ValidatorRuleSchemaService {
      * Returns schema definition for a specific class.
      */
     public RuleSchemaDefinition getSchemaForClass(String className, Locale locale) {
+        String canonicalName = RuleTypeAliases.canonicalName(className);
         RuleSchemaDefinition definition = cachedValidatorSchemas.stream()
-                .filter(s -> s.getClassName().equals(className))
+                .filter(s -> s.getClassName().equals(canonicalName))
                 .findFirst()
                 .orElse(null);
 
         if (definition == null) {
             definition = cachedTransformerSchemas.stream()
-                    .filter(s -> s.getClassName().equals(className))
+                    .filter(s -> s.getClassName().equals(canonicalName))
                     .findFirst()
                     .orElse(null);
         }
@@ -166,7 +169,7 @@ public class ValidatorRuleSchemaService {
         fields.sort(Comparator.comparingInt(f -> f.order));
 
         // Build schema (structure only, localization happens later)
-        definition.setSchema(buildJsonSchema(fields, null));
+        definition.setSchema(buildRuleJsonSchema(fields, meta, null));
 
         // Build form (structure only)
         definition.setForm(buildForm(fields, "", null));
@@ -190,18 +193,24 @@ public class ValidatorRuleSchemaService {
             RuleSchemaDefinition localized = new RuleSchemaDefinition();
             localized.setClassName(original.getClassName());
 
-            // Localize Name
+            var docs = documentation(meta.documentation(), locale);
+            localized.setCapabilities(RuleCapabilities.forRule(clazz, meta));
+            localized.setGuide(new RuleGuide(meta.category(), docs.map(ValidatorRuleMeta.Documentation::example).orElse(""),
+                    meta.xoaiExample(), docs.map(ValidatorRuleMeta.Documentation::usage).orElse("")));
+
+            // Installation bundles can override documentation supplied by an extension.
             String nameKey = "rule." + clazz.getSimpleName() + ".name";
-            localized.setName(message(nameKey, fallbackLabel(clazz.getSimpleName()), locale));
+            localized.setName(message(nameKey, docs.map(ValidatorRuleMeta.Documentation::name).filter(name -> !name.isBlank())
+                    .orElseGet(() -> fallbackLabel(clazz.getSimpleName())), locale));
 
             // Re-collect fields to rebuild schema/form with localization
             List<FieldInfo> fields = collectAnnotatedFields(clazz);
             fields.sort(Comparator.comparingInt(f -> f.order));
 
-            localized.setSchema(buildJsonSchema(fields, locale));
+            localized.setSchema(buildRuleJsonSchema(fields, meta, locale));
 
             String helpKey = "rule." + clazz.getSimpleName() + ".help";
-            String helpText = message(helpKey, "", locale);
+            String helpText = message(helpKey, docs.map(ValidatorRuleMeta.Documentation::help).orElse(""), locale);
 
             localized.setForm(buildForm(fields, helpText, locale));
 
@@ -216,10 +225,19 @@ public class ValidatorRuleSchemaService {
     private List<FieldInfo> collectAnnotatedFields(Class<?> clazz) {
         List<FieldInfo> fields = new ArrayList<>();
 
+        // Match the JSON shape exposed by XPath rules and their shared selector.
+        var ignore = org.lareferencia.core.worker.validation.xpath.XPathSelectedRule.class.isAssignableFrom(clazz)
+                ? clazz.getAnnotation(com.fasterxml.jackson.annotation.JsonIgnoreProperties.class) : null;
+        var ignored = ignore == null ? java.util.Set.<String>of() : java.util.Set.of(ignore.value());
+
         // Walk up the class hierarchy
         Class<?> current = clazz;
         while (current != null && current != Object.class) {
             for (Field field : current.getDeclaredFields()) {
+                if (field.isAnnotationPresent(com.fasterxml.jackson.annotation.JsonUnwrapped.class)) {
+                    fields.addAll(collectAnnotatedFields(field.getType()));
+                    continue;
+                }
                 SchemaProperty schemaProp = field.getAnnotation(SchemaProperty.class);
                 JsonProperty jsonProp = field.getAnnotation(JsonProperty.class);
 
@@ -229,7 +247,7 @@ public class ValidatorRuleSchemaService {
                     info.name = jsonProp != null ? jsonProp.value() : field.getName();
                     info.schemaProperty = schemaProp;
                     info.order = schemaProp != null ? schemaProp.order() : 100;
-                    fields.add(info);
+                    if (!ignored.contains(info.name)) fields.add(info);
                 }
             }
             current = current.getSuperclass();
@@ -238,11 +256,19 @@ public class ValidatorRuleSchemaService {
         return fields;
     }
 
+    private Map<String, Object> buildRuleJsonSchema(List<FieldInfo> fields, ValidatorRuleMeta meta, Locale locale) {
+        var schema = buildJsonSchema(fields, locale);
+        if (!meta.editorTemplate().isBlank()) schema.put("x-editor-template", meta.editorTemplate());
+        if (!meta.editorSuggestions().isBlank()) schema.put("x-editor-suggestions", meta.editorSuggestions());
+        return schema;
+    }
+
     private Map<String, Object> buildJsonSchema(List<FieldInfo> fields, Locale locale) {
         Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "object");
 
         Map<String, Object> properties = new LinkedHashMap<>();
+        List<String> required = new ArrayList<>();
 
         for (FieldInfo info : fields) {
             Map<String, Object> prop = new LinkedHashMap<>();
@@ -259,14 +285,46 @@ public class ValidatorRuleSchemaService {
                 String titleKey = "rule." + className + ".field." + fieldName + ".title";
                 String descKey = "rule." + className + ".field." + fieldName + ".description";
 
-                String title = locale == null ? fallbackLabel(fieldName) : message(titleKey, fallbackLabel(fieldName), locale);
-                String desc = locale == null ? "" : message(descKey, "", locale);
+                var docs = documentation(info.schemaProperty.documentation(), locale);
+                String defaultTitle = docs.map(ValidatorRuleMeta.Documentation::name).filter(name -> !name.isBlank())
+                        .orElseGet(() -> fallbackLabel(fieldName));
+                String title = locale == null ? defaultTitle : message(titleKey, defaultTitle, locale);
+                String desc = locale == null ? "" : message(descKey, docs.map(ValidatorRuleMeta.Documentation::help).orElse(""), locale);
 
                 prop.put("title", title);
                 if (!desc.isEmpty()) {
                     prop.put("description", desc);
                 }
+                if (info.schemaProperty.required()) {
+                    required.add(fieldName);
+                }
+                if (info.schemaProperty.choices().length > 0) {
+                    var choices = new ArrayList<Map<String, String>>();
+                    for (String value : info.schemaProperty.choices()) {
+                        String key = "rule." + className + ".field." + fieldName + ".choice." + value;
+                        choices.add(Map.of("const", value, "title", locale == null ? value : message(key, value, locale)));
+                    }
+                    prop.put("oneOf", choices);
+                }
+                if ("object".equals(type) && info.field.getGenericType() instanceof java.lang.reflect.ParameterizedType map
+                        && map.getRawType() == Map.class && map.getActualTypeArguments()[1] == String.class) {
+                    prop.put("additionalProperties", Map.of("type", "string"));
+                }
+                if ("object".equals(type) && !Map.class.isAssignableFrom(info.field.getType())) {
+                    Class<?> nested = info.field.getType();
+                    var variants = nested.getAnnotation(com.fasterxml.jackson.annotation.JsonSubTypes.class);
+                    if (variants == null) {
+                        prop.putAll(buildJsonSchema(collectAnnotatedFields(nested), locale));
+                    } else {
+                        prop.put("oneOf", Arrays.stream(variants.value())
+                                .map(variant -> nestedSchema(variant.value(), locale)).toList());
+                    }
+                }
+                if (!info.schemaProperty.initialValue().isEmpty()) {
+                    prop.put("x-initial-value", parseDefault(info.schemaProperty.initialValue(), type));
+                }
                 if (!info.schemaProperty.defaultValue().isEmpty()) {
+                    if (info.schemaProperty.omitDefaultOnWrite()) prop.put("x-omit-default-on-write", true);
                     prop.put("default", parseDefault(info.schemaProperty.defaultValue(), type));
                 }
             } else {
@@ -283,6 +341,7 @@ public class ValidatorRuleSchemaService {
         }
 
         schema.put("properties", properties);
+        if (!required.isEmpty()) schema.put("required", required);
         return schema;
     }
 
@@ -296,20 +355,7 @@ public class ValidatorRuleSchemaService {
                 items.put("title", locale == null ? "value" : message("rule.common.arrayItem", "value", locale));
                 prop.put("items", items);
             } else {
-                // Assume complex type, build schema for it
-                Map<String, Object> items = new LinkedHashMap<>();
-                items.put("type", "object");
-                String itemKey = "rule." + genericType.getSimpleName() + ".name";
-                items.put("title", locale == null ? fallbackLabel(genericType.getSimpleName()) : message(itemKey, fallbackLabel(genericType.getSimpleName()), locale));
-
-                // Recursively build properties for the complex type
-                List<FieldInfo> nestedFields = collectAnnotatedFields(genericType);
-                Map<String, Object> nestedSchema = buildJsonSchema(nestedFields, locale);
-                if (nestedSchema.containsKey("properties")) {
-                    items.put("properties", nestedSchema.get("properties"));
-                }
-
-                prop.put("items", items);
+                prop.put("items", nestedSchema(genericType, locale));
             }
         } else {
             // Fallback for unknown generic type
@@ -318,6 +364,13 @@ public class ValidatorRuleSchemaService {
             items.put("title", locale == null ? "value" : message("rule.common.arrayItem", "value", locale));
             prop.put("items", items);
         }
+    }
+
+    private Map<String, Object> nestedSchema(Class<?> type, Locale locale) {
+        var schema = buildJsonSchema(collectAnnotatedFields(type), locale);
+        String fallback = fallbackLabel(type.getSimpleName());
+        schema.put("title", locale == null ? fallback : message("rule." + type.getSimpleName() + ".name", fallback, locale));
+        return schema;
     }
 
     private Class<?> getListGenericType(Field field) {
@@ -410,6 +463,12 @@ public class ValidatorRuleSchemaService {
             default:
                 return value;
         }
+    }
+
+    private static Optional<ValidatorRuleMeta.Documentation> documentation(ValidatorRuleMeta.Documentation[] entries, Locale locale) {
+        String language = locale == null ? "" : locale.getLanguage();
+        return Arrays.stream(entries).filter(entry -> entry.language().equals(language)).findFirst()
+                .or(() -> Arrays.stream(entries).filter(entry -> entry.language().equals("en")).findFirst());
     }
 
     private String message(String key, String fallback, Locale locale) {

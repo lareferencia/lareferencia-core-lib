@@ -30,6 +30,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Spliterator;
+import java.util.Optional;
 import java.util.Spliterators;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -380,6 +381,18 @@ public class OAIRecordCatalogRepository {
                 ? record.getDatestamp().format(ISO_FORMATTER)
                 : null);
         stmt.setString(4, record.getOriginalMetadataHash());
+    }
+
+    /** A null identifier selects a repeatable sample from the active harvest. */
+    public Optional<OAIRecord> findActiveRecord(SnapshotMetadata snapshot, String identifier) throws SQLException {
+        String sql = SELECT_NOT_DELETED_SQL + (identifier == null ? " ORDER BY id LIMIT 1" : " AND identifier = ?");
+        try (Connection connection = dbManager.readOnlyDataSource(snapshot).getConnection();
+                PreparedStatement query = connection.prepareStatement(sql)) {
+            if (identifier != null) query.setString(1, identifier);
+            try (ResultSet rows = query.executeQuery()) {
+                return rows.next() ? Optional.of(mapRowToRecord(rows)) : Optional.empty();
+            }
+        }
     }
 
     /**

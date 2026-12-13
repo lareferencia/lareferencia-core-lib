@@ -70,6 +70,8 @@ class IndexerWorkerEmptyDeltaTest {
             MDFormatTransformerService transformations = mock(MDFormatTransformerService.class);
             when(transformations.getMDTransformer("xoai", "vufind5")).thenReturn(mock(IMDFormatTransformer.class));
             SnapshotIndexingService results = mock(SnapshotIndexingService.class);
+            when(snapshots.getPreviousSnapshotId(4152L)).thenReturn(4151L);
+            when(results.workerStatus(4151L, "frontendIndexerWorker")).thenReturn(SnapshotIndexStatus.INDEXED);
             SnapshotLogService logs = mock(SnapshotLogService.class);
             HttpSolrClient solr = mock(HttpSolrClient.class);
             QueryResponse response = mock(QueryResponse.class);

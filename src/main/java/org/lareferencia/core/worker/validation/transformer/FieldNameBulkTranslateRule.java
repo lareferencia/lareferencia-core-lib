@@ -21,6 +21,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -44,7 +45,19 @@ import org.w3c.dom.Node;
  * 
  * @author LA Referencia Team
  */
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "mapping",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Configurá una lista de pares de campos XOAI. Para cada par, la regla mueve las ocurrencias del origen al destino. Revisá el orden si el destino de un par también aparece como origen de otro.",
+                    example = "Usá dos pares para mover dc.creator.none a dc.contributor.author y dc.description.summary a dc.description.abstract en la misma regla."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Configure a list of XOAI field pairs. For each pair, the rule moves occurrences from source to destination. Check the order if one pair writes into another pair’s source.",
+                    example = "Use two pairs to move dc.creator.none to dc.contributor.author and dc.description.summary to dc.description.abstract in one rule."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Configure uma lista de pares de campos XOAI. Para cada par, a regra move as ocorrências da origem para o destino. Verifique a ordem se o destino de um par também for a origem de outro.",
+                    example = "Use dois pares para mover dc.creator.none para dc.contributor.author e dc.description.summary para dc.description.abstract na mesma regra.")
+        })
 public class FieldNameBulkTranslateRule extends AbstractTransformerRule {
 
 	@Getter
@@ -81,7 +94,7 @@ public class FieldNameBulkTranslateRule extends AbstractTransformerRule {
 			for (Node node : metadata.getFieldNodes(translation.getSearch())) {
 
 				// Agrega instancia target con el contenido a reemplazar
-				String occr = node.getFirstChild().getNodeValue();
+				String occr = MedatadaDOMHelper.fieldText(node);
 				metadata.addFieldOcurrence(translation.getReplace(), occr);
 
 				// Remueve la actual

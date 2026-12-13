@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.lareferencia.core.worker.validation.validator.ContentValidatorResult;
+import org.lareferencia.core.worker.validation.xpath.XPathEvaluation;
 
 import lombok.Getter;
 import lombok.Setter;
@@ -37,9 +38,19 @@ import lombok.Setter;
 public class ValidatorRuleResult {
 
 	private Boolean valid;
+	/** Legacy rules always participate in the profile verdict. */
+	private boolean applicable = true;
 	private IValidatorRule rule;
-
 	private List<ContentValidatorResult> results;
+	private XPathEvaluation xpathEvaluation;
+
+	public XPathEvaluation getXPathEvaluation() {
+		return xpathEvaluation;
+	}
+
+	public void setXPathEvaluation(XPathEvaluation evaluation) {
+		this.xpathEvaluation = evaluation;
+	}
 
 	/**
 	 * Constructs a new ValidatorRuleResult with an empty results list.

@@ -109,6 +109,17 @@ public class ValidationStatObservation {
      */
     @JsonIgnore
     protected String invalidRulesID;
+
+    private List<String> notApplicableRuleIds = List.of();
+
+    @JsonProperty("notApplicableRulesID")
+    public List<String> getNotApplicableRuleIds() {
+        return notApplicableRuleIds;
+    }
+
+    public void setNotApplicableRuleIds(List<String> ruleIds) {
+        this.notApplicableRuleIds = List.copyOf(ruleIds);
+    }
     
     /**
      * Default constructor for validation statistics observation.

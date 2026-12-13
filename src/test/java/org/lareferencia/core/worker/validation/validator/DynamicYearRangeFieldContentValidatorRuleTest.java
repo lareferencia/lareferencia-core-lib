@@ -206,6 +206,12 @@ class DynamicYearRangeFieldContentValidatorRuleTest {
     }
     
     @Test
+    void numericOverflowProducesAnInvalidYear() {
+        rule.setRegexString("[0-9]+");
+        assertFalse(rule.validate("99999999999999999999").isValid());
+    }
+
+    @Test
     @DisplayName("Should validate exact upper boundary")
     void testExactUpperBoundary() {
         rule.setLowerLimit(0);

@@ -24,6 +24,7 @@ public class SemanticDbIndexerWorker extends IndexerWorker {
     @Setter private String embeddingsDirectory = "embeddings";
     @Setter private String sqliteFilename = "";
     @Setter private String vectorFieldName = "semantic_vector";
+    @Setter private String vectorFieldClass = "solr.DenseVectorField";
     private final List<SolrInputDocument> documents = new ArrayList<>();
     private SQLiteVectorReader reader;
     private long withVector;
@@ -47,12 +48,13 @@ public class SemanticDbIndexerWorker extends IndexerWorker {
             var field = new SchemaRequest.Field(vectorFieldName, options).process(solrClient).getField();
             var type = new SchemaRequest.FieldType(field.get("type").toString()).process(solrClient)
                     .getFieldType().getAttributes();
-            if (!"solr.DenseVectorField".equals(type.get("class"))
+            if (!vectorFieldClass.equals(type.get("class"))
+                    || !"FLOAT32".equals(type.getOrDefault("vectorEncoding", "FLOAT32"))
                     || !Boolean.parseBoolean(String.valueOf(field.get("indexed")))
                     || Boolean.parseBoolean(String.valueOf(field.get("multiValued")))
                     || !Integer.toString(reader.dimensions).equals(String.valueOf(type.get("vectorDimension")))) {
-                throw new IOException("Expected indexed, single-valued DenseVectorField of dimension "
-                        + reader.dimensions + " for " + vectorFieldName);
+                throw new IOException("Expected indexed, single-valued FLOAT32 field of class " + vectorFieldClass + " and dimension "
+                        + reader.dimensions + " for " + vectorFieldName + " (Solr type: " + type + ")");
             }
         } catch (IOException | SQLException | SolrServerException e) {
             throw new IllegalStateException("Cannot index " + network + " using " + directory + ": " + e.getMessage(), e);

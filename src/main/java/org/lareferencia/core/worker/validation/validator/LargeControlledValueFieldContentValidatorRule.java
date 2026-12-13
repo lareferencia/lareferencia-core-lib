@@ -41,7 +41,19 @@ import java.util.Set;
  * storage.
  */
 @JsonIgnoreProperties({ "controlledValues" })
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "vocabularies",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Elegí un campo XOAI y pegá el vocabulario como una secuencia de términos separados por punto y coma. Cada valor del campo se busca en el conjunto de términos admitidos.",
+                    example = "Para dc.language.iso, ingresá pt;es;en. «pt» está en la lista y «por» queda fuera."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose an XOAI field and paste the vocabulary as a sequence of terms separated by semicolons. Each field value is looked up in the set of allowed terms.",
+                    example = "For dc.language.iso, enter pt;es;en. “pt” is in the list and “por” falls outside it."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Escolha um campo XOAI e cole o vocabulário como uma sequência de termos separados por ponto e vírgula. Cada valor do campo é procurado no conjunto de termos admitidos.",
+                    example = "Para dc.language.iso, introduza pt;es;en. «pt» consta da lista e «por» fica de fora.")
+        })
 public class LargeControlledValueFieldContentValidatorRule extends ControlledValueFieldContentValidatorRule {
 
 	private static Logger logger = LogManager.getLogger(LargeControlledValueFieldContentValidatorRule.class);

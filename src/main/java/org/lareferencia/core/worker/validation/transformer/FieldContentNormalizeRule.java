@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation.transformer;
 
+import org.lareferencia.core.metadata.MedatadaDOMHelper;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -48,7 +49,19 @@ import org.w3c.dom.Node;
  */
 @Getter
 @Setter
-@ValidatorRuleMeta
+@ValidatorRuleMeta(
+        category = "cleanup",
+        documentation = {
+            @ValidatorRuleMeta.Documentation(language = "es",
+                    usage = "Elegí el campo y las operaciones de limpieza. Para retirar valores inválidos, configurá un validador de contenido. La eliminación de duplicados puede activarse por separado.",
+                    example = "Si los valores aceptados son «pt» y «en», activar ambas opciones reduce la secuencia «pt, xyz, pt» a una sola ocurrencia de «pt»."),
+            @ValidatorRuleMeta.Documentation(language = "en",
+                    usage = "Choose a field and the cleanup operations. Configure a content validator to remove invalid values. Duplicate removal can be enabled independently.",
+                    example = "With allowed values pt and en and both options enabled, the sequence pt, xyz, pt is reduced to one pt."),
+            @ValidatorRuleMeta.Documentation(language = "pt",
+                    usage = "Escolha o campo e as operações de limpeza. Para retirar valores inválidos, configure um validador de conteúdo. A remoção de duplicados pode ser ativada separadamente.",
+                    example = "Se os valores aceites forem «pt» e «en», ativar ambas as opções reduz a sequência «pt, xyz, pt» a uma única ocorrência de «pt».")
+        })
 public class FieldContentNormalizeRule extends AbstractTransformerRule {
 
 	// Only bypass a lookup whose syntax is known to be valid. Other paths keep their diagnostics.
@@ -90,7 +103,7 @@ public class FieldContentNormalizeRule extends AbstractTransformerRule {
 		Set<String> seen = Boolean.TRUE.equals(removeDuplicatedOccurrences) ? new HashSet<>() : null;
 		boolean changed = false;
 		for (Node node : metadata.getFieldNodes(fieldName)) {
-			String value = node.getFirstChild().getNodeValue();
+			String value = MedatadaDOMHelper.fieldText(node);
 			boolean invalid = removeInvalidOccurrences && !validationRule.validate(value).isValid();
 			if (invalid) {
 				metadata.removeNode(node);

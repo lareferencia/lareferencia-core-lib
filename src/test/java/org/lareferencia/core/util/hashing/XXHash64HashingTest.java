@@ -173,6 +173,16 @@ class XXHash64HashingTest {
     }
 
     @Test
+    void hashesNonAsciiMetadataAsUtf8() {
+        String metadata = "<title>Investigaci\u00f3n</title>";
+        long expected = net.openhft.hashing.LongHashFunction.xx()
+                .hashBytes(metadata.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        assertEquals(expected, XXHash64Hashing.calculateHashLong(metadata));
+        assertEquals(String.format("%016X", expected), hashingHelper.calculateHash(metadata));
+    }
+
+    @Test
     @DisplayName("Should implement IHashingHelper interface")
     void testImplementsInterface() {
         assertTrue(hashingHelper instanceof IHashingHelper);
