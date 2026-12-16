@@ -161,9 +161,11 @@ public class LegacyNetworkActionExecutor implements INetworkActionExecutor {
     @SuppressWarnings("unchecked")
     private List<IWorker<?>> prepareAction(NetworkAction action, boolean incremental, Network network) {
         List<IWorker<?>> workers = new ArrayList<>();
-        for (String beanName : action.getWorkers()) {
-            IWorker<NetworkRunningContext> worker = (IWorker<NetworkRunningContext>) applicationContext.getBean(beanName);
-            workerConfigurationApplier.apply(worker, getEngineType(), action, beanName);
+        for (WorkerStep declared : action.getSteps()) {
+            WorkerStep step = declared.legacyBeanName() == null ? declared
+                    : workerConfigurationApplier.resolve(getEngineType(), declared);
+            IWorker<NetworkRunningContext> worker = (IWorker<NetworkRunningContext>) applicationContext.getBean(step.beanName());
+            workerConfigurationApplier.apply(worker, getEngineType(), step);
             worker.setIncremental(incremental);
             worker.setRunningContext(actionContext(network, action));
             workers.add(worker);

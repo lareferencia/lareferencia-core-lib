@@ -40,6 +40,10 @@ public class WorkerConfigurationIntrospector {
                 }
             } catch (IntrospectionException exception) { throw new IllegalStateException("Cannot inspect worker " + beanName, exception); }
         }
+        if (declared != null) {
+            result.setOperationProperties(declared.getOperationProperties());
+            declared.getOperationProperties().forEach(properties::remove);
+        }
         result.setProperties(properties.values().stream().toList());
         return result;
     }

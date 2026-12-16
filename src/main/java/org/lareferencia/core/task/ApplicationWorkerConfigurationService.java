@@ -13,9 +13,11 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import lombok.extern.slf4j.Slf4j;
 
 /** Owns worker parameters at installation scope; network rows never participate. */
 @Service
+@Slf4j
 public class ApplicationWorkerConfigurationService {
     private final ApplicationWorkerConfigurationRepository repository;
     private final ObjectMapper mapper;
@@ -30,21 +32,21 @@ public class ApplicationWorkerConfigurationService {
         Map<String, WorkerConfigurationDescriptor> descriptors = new LinkedHashMap<>();
         Map<String, JsonNode> legacyValues = new LinkedHashMap<>();
         actions.forEach(action -> {
-            Map<String, WorkerConfigurationDescriptor> declared = new LinkedHashMap<>();
-            action.getWorkerConfigurations().forEach(item -> declared.put(item.getBeanName(), item));
-            action.getWorkers().forEach(beanName -> {
-                WorkerConfigurationDescriptor item = declared.get(beanName);
-                String key = item == null || item.getKey() == null || item.getKey().isBlank() ? beanName : item.getKey();
-                WorkerConfigurationDescriptor discovered = introspector.describe(key, beanName, item);
-                WorkerConfigurationDescriptor previous = descriptors.putIfAbsent(key, discovered);
-                if (previous != null && !previous.getBeanName().equals(discovered.getBeanName())) {
+            JsonNode workers = validator.require(engineType, action.getName()).getConfiguration().path("workers");
+            action.getSteps().forEach(step -> {
+                String key = step.configurationKey();
+                WorkerConfigurationDescriptor descriptor = descriptors.computeIfAbsent(key,
+                        ignored -> introspector.describe(key, step.beanName(), step.configuration()));
+                if (!descriptor.getBeanName().equals(step.beanName())) {
                     throw new IllegalStateException("Duplicate worker configuration key '" + key + "'");
-            }
-                JsonNode value = validator.require(engineType, action.getName()).getConfiguration().path("workers").path(key);
-                if (value.isObject()) legacyValues.putIfAbsent(key, value);
+                }
+                if (workers.path(key).isObject()) legacyValues.putIfAbsent(key, workers.path(key));
+                String legacy = step.legacyBeanName();
+                if (legacy != null && workers.path(legacy).isObject()) legacyValues.put(legacy, workers.path(legacy));
             });
         });
         List<ApplicationWorkerConfiguration> existing = repository.findAllByEngineTypeOrderByWorkerKeyAsc(engineType);
+        preserveDistinctWorkers(actions, descriptors, legacyValues, existing);
         existing.forEach(row -> row.setAvailable(false)); repository.saveAll(existing);
         OffsetDateTime now = OffsetDateTime.now();
         descriptors.forEach((key, descriptor) -> {
@@ -57,8 +59,10 @@ public class ApplicationWorkerConfigurationService {
             }
             row.setAvailable(true); row.setDefinition(definition(descriptor)); row.setLastSeenAt(now); row.setUpdatedBy(updatedBy);
             if (row.getConfiguration() != null && row.getConfiguration().isObject()) {
-                // Older introspection accidentally persisted Spring proxy settings as worker parameters.
+                // Explicit steps own their operation flags. Name-only XML retains its editable setters.
                 ObjectNode configuration = (ObjectNode) row.getConfiguration().deepCopy();
+                descriptor.getOperationProperties().forEach(configuration::remove);
+                // Older introspection accidentally persisted Spring proxy settings as worker parameters.
                 WorkerConfigurationIntrospector.PROXY_PROPERTIES.forEach(name -> {
                     if (!row.getDefinition().path("schema").path("properties").has(name)) configuration.remove(name);
                 });
@@ -67,6 +71,63 @@ public class ApplicationWorkerConfigurationService {
             validator.validateConfiguration(row.getDefinition().path("schema"), row.getConfiguration());
             repository.save(row);
         });
+    }
+
+    /**
+     * Do not silently redirect an existing operation to a different target. Once the operator
+     * aligns both configurations, normal reconciliation archives the old row permanently.
+     */
+    private void preserveDistinctWorkers(List<NetworkAction> actions,
+            Map<String, WorkerConfigurationDescriptor> descriptors, Map<String, JsonNode> migrated,
+            List<ApplicationWorkerConfiguration> existing) {
+        Map<String, JsonNode> saved = new LinkedHashMap<>(migrated);
+        existing.forEach(row -> {
+            if (row.isAvailable()) saved.put(row.getWorkerKey(), row.getConfiguration());
+        });
+        for (NetworkAction action : actions) {
+            for (WorkerStep step : action.getSteps()) {
+                String legacy = step.legacyBeanName();
+                if (legacy == null || !saved.containsKey(legacy)) continue;
+                var previous = introspector.describe(legacy, legacy, null);
+                var shared = descriptors.get(step.configurationKey());
+                var before = effectiveSettings(previous, saved.get(legacy));
+                var after = effectiveSettings(shared, saved.get(step.configurationKey()));
+                var differences = step.matchProperties().stream()
+                        .filter(name -> !before.hasNonNull(name) || !after.hasNonNull(name)
+                                || !before.get(name).asText().equals(after.get(name).asText()))
+                        .toList();
+                if (!differences.isEmpty()) {
+                    descriptors.putIfAbsent(legacy, previous);
+                    log.warn("Keeping {} for {}. Align {} with {} and refresh the action catalogue to merge.",
+                            legacy, action.getName(), differences, step.configurationKey());
+                }
+            }
+        }
+    }
+
+    private ObjectNode effectiveSettings(WorkerConfigurationDescriptor descriptor, JsonNode saved) {
+        ObjectNode result = defaults(descriptor);
+        if (saved != null) saved.fields().forEachRemaining(field -> {
+            if (!field.getValue().isNull()) result.set(field.getKey(), field.getValue());
+        });
+        return result;
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isAvailable(String engineType, String key) {
+        return repository.findByEngineTypeAndWorkerKey(engineType, key)
+                .filter(ApplicationWorkerConfiguration::isAvailable).isPresent();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, String> valuesByBean(String engineType, String property) {
+        Map<String, String> values = new LinkedHashMap<>();
+        for (var row : list(engineType)) {
+            if (!row.isAvailable()) continue;
+            JsonNode value = row.getConfiguration().path(property);
+            if (!value.isNull() && value.isValueNode()) values.put(row.getDefinition().path("beanName").asText(), value.asText());
+        }
+        return values;
     }
 
     @Transactional(readOnly = true) public List<ApplicationWorkerConfiguration> list(String engineType) { return repository.findAllByEngineTypeOrderByWorkerKeyAsc(engineType); }
@@ -81,7 +142,7 @@ public class ApplicationWorkerConfigurationService {
         row.setConfiguration(configuration.deepCopy()); row.setUpdatedBy(updatedBy); return repository.save(row);
     }
 
-    private JsonNode defaults(WorkerConfigurationDescriptor descriptor) {
+    private ObjectNode defaults(WorkerConfigurationDescriptor descriptor) {
         ObjectNode result = mapper.createObjectNode();
         descriptor.getProperties().forEach(property -> {
             if (property.getDefaultValue() == null) return;

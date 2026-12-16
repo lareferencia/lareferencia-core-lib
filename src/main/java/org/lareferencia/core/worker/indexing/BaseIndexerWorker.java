@@ -1,6 +1,7 @@
 package org.lareferencia.core.worker.indexing;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.apache.logging.log4j.LogManager;
@@ -43,6 +44,14 @@ public abstract class BaseIndexerWorker extends BaseBatchWorker<ValidationRecord
     /** Optional XML mapping from publisher bean names to their Solr cores. */
     public void setIndexerUrls(Map<String, String> indexerUrls) {
         this.indexerUrls = indexerUrls;
+    }
+
+    /** Only publishers in this XML group can share incremental state with the current worker. */
+    protected void resolveIndexerUrls(String target, Map<String, String> configured) {
+        var effective = new LinkedHashMap<>(indexerUrls);
+        effective.replaceAll((bean, fallback) -> configured.getOrDefault(bean, fallback));
+        effective.put(workerBeanName, target);
+        indexerUrls = effective;
     }
 
     /** Delete-only batches have no paginator, so BaseBatchWorker skips postRun(). */

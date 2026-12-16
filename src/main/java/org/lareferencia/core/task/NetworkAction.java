@@ -45,9 +45,28 @@ public class NetworkAction {
 	/**
 	 * List of worker names to be executed as part of this action.
 	 */
-	@Getter
 	@Setter
 	List<String> workers;
+
+	@JsonIgnore @Setter
+	private List<WorkerStep> steps = List.of();
+
+	/** Keep the original worker name list for clients and name-only XML definitions. */
+	public List<String> getWorkers() {
+		return steps.isEmpty() ? workers : steps.stream().map(WorkerStep::beanName).toList();
+	}
+
+	@JsonIgnore
+	public List<WorkerStep> getSteps() {
+		if (steps.isEmpty()) return workers.stream().map(this::legacyStep).toList();
+		if (!workers.isEmpty()) throw new IllegalStateException("Declare either workers or steps for " + name);
+		return steps;
+	}
+
+	WorkerStep legacyStep(String beanName) {
+		return workerConfigurations.stream().filter(item -> beanName.equals(item.getBeanName()))
+				.findFirst().map(item -> new WorkerStep(item, null)).orElseGet(() -> WorkerStep.named(beanName));
+	}
 
 	/**
 	 * Flag indicating whether this action runs in incremental mode.

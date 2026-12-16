@@ -15,5 +15,7 @@ import lombok.Setter;
 public class WorkerConfigurationDescriptor {
     private String key;
     private String beanName;
+    /** Legacy setters superseded by explicit operations on this configuration only. */
+    private List<String> operationProperties = List.of();
     private List<WorkerConfigurationProperty> properties = new ArrayList<>();
 }

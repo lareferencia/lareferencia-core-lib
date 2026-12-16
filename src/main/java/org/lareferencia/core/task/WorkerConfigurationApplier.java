@@ -14,12 +14,20 @@ public class WorkerConfigurationApplier {
     public WorkerConfigurationApplier(ApplicationWorkerConfigurationService configurations) { this.configurations = configurations; }
 
     public void apply(Object worker, String engineType, NetworkAction action, String beanName) {
-        WorkerConfigurationDescriptor descriptor = action.getWorkerConfigurations().stream()
-                .filter(item -> beanName.equals(item.getBeanName())).findFirst().orElse(null);
-        String key = descriptor == null || descriptor.getKey() == null || descriptor.getKey().isBlank()
-                ? beanName : descriptor.getKey();
+        WorkerStep step = action.getSteps().stream().filter(item -> beanName.equals(item.beanName()))
+                .findFirst().orElseGet(() -> action.legacyStep(beanName));
+        apply(worker, engineType, step);
+    }
+
+    WorkerStep resolve(String engineType, WorkerStep step) {
+        return configurations.isAvailable(engineType, step.legacyBeanName())
+                ? WorkerStep.named(step.legacyBeanName()) : step;
+    }
+
+    public void apply(Object worker, String engineType, WorkerStep step) {
+        String key = step.configurationKey();
         var row = configurations.require(engineType, key);
-        if (!row.isAvailable() || !beanName.equals(row.getDefinition().path("beanName").asText())) {
+        if (!row.isAvailable() || !step.beanName().equals(row.getDefinition().path("beanName").asText())) {
             throw new ApplicationActionPolicyException("WORKER_CONFIGURATION_INVALID",
                     "Worker configuration does not match the active bean: " + key);
         }
@@ -45,6 +53,12 @@ public class WorkerConfigurationApplier {
                         "Worker property is not configurable: " + key + "." + name);
             }
             wrapper.setPropertyValue(name, primitive(value, type));
+        }
+        if (step.operation() != null) {
+            if (!(worker instanceof OperationAwareWorker target)) {
+                throw new IllegalArgumentException("Worker does not support operations: " + step.beanName());
+            }
+            target.selectOperation(step.operation(), property -> configurations.valuesByBean(engineType, property));
         }
     }
 

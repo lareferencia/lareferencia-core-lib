@@ -27,6 +27,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -47,6 +48,7 @@ import org.lareferencia.core.metadata.MDTransformerParameterSetter;
 import org.lareferencia.core.metadata.OAIRecordMetadata;
 import org.lareferencia.core.metadata.OAIRecordMetadataParseException;
 import org.lareferencia.core.metadata.SnapshotMetadata;
+import org.lareferencia.core.task.OperationAwareWorker;
 import org.lareferencia.core.util.date.DateHelper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
@@ -66,7 +68,7 @@ import lombok.Setter;
  */
 @Component("indexerWorkerFlowable")
 @Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
-public class IndexerWorker extends BaseIndexerWorker {
+public class IndexerWorker extends BaseIndexerWorker implements OperationAwareWorker {
 
 	@Autowired
 	private IMetadataStore metadataStore;
@@ -137,6 +139,22 @@ public class IndexerWorker extends BaseIndexerWorker {
 	public IndexerWorker(String solrURL) {
 		super();
 		setSolrUrl(solrURL);
+	}
+
+	@Override
+	public void selectOperation(String operation, Function<String, Map<String, String>> valuesByBean) {
+		switch (operation) {
+			case "INDEX" -> {
+				executeIndexing = true;
+				executeDeletion = true; // Full rebuilds replace the previous documents.
+			}
+			case "UNINDEX" -> {
+				executeIndexing = false;
+				executeDeletion = true;
+				resolveIndexerUrls(solrUrl, valuesByBean.apply("solrUrl"));
+			}
+			default -> throw new IllegalArgumentException("Unknown indexing operation: " + operation);
+		}
 	}
 
 	/** Rebuilds the Solr client when the installation-level worker configuration changes. */
