@@ -194,6 +194,38 @@ class XoaiExportMappingTest {
             """));
     }
 
+    @Test void colombianTypesIgnoreLeadingLanguageOnlyForValueProjections() throws Exception {
+        String xml = """
+            <metadata xmlns="http://www.lyncode.com/xoai"><element name="dc"><element name="type">
+              <element name="none"><field name="language">es_CO</field>
+                <field name="value">info:eu-repo/semantics/masterThesis</field></element>
+              <element name="orphan"><field name="language">spa</field></element>
+              <element name="local"><field name="language">spa</field>
+                <field name="value">Sección Artículos</field><field name="language">spa</field>
+                <field name="value">Journal Article</field><field name="language">eng</field></element>
+              <element name="hasVersion"><field name="value">publishedVersion</field>
+                <field name="language">es_CO</field></element>
+            </element></element></metadata>
+            """;
+        var valueOnly = mapping("""
+            {"types":{"forEach":["dc.type","dc.type.*"],"occurrenceStart":"value",
+              "includeContext":["path"],"fields":{"value":{"select":[":value"],"type":"string","many":false}}}}
+            """);
+        var result = valueOnly.project(xml).path("types");
+        assertEquals(4, result.size());
+        assertEquals("info:eu-repo/semantics/masterThesis", result.at("/0/value").asText());
+        assertEquals("Sección Artículos", result.at("/1/value").asText());
+        assertEquals("Journal Article", result.at("/2/value").asText());
+        assertEquals("dc.type.hasVersion", result.at("/3/path").asText());
+
+        var withLanguage = mapping("""
+            {"types":{"forEach":"dc.type.*","occurrenceStart":"value","fields":{
+              "value":{"select":":value","type":"string","many":false},
+              "language":{"select":":language","type":"string","many":false}}}}
+            """);
+        assertThrows(IllegalArgumentException.class, () -> withLanguage.project(xml));
+    }
+
     @Test void leadingAuthorityFieldsCanAnnotateAValueButDoNotCreateOne() throws Exception {
         var projection = mapping("""
             {"descriptions":{"forEach":"dc.description.*","occurrenceStart":"value","fields":{

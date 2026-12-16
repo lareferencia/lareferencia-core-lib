@@ -229,11 +229,13 @@ public final class XoaiExportMapping {
                     : Set.of();
             ArrayNode values = JSON.createArrayNode();
             Set<JsonNode> seen = new HashSet<>();
+            String occurrenceStart = rule.path("occurrenceStart").textValue();
+            boolean valueOnly = "value".equals(occurrenceStart) && selectsOnlyValue(rule.get("fields"));
             for (Node node : nodes) {
                 if (excluded.contains(node)) continue;
                 JsonNode value;
                 if (grouped && rule.has("occurrenceStart")) {
-                    for (Node occurrence : occurrences(node, rule.path("occurrenceStart").asText()))
+                    for (Node occurrence : occurrences(node, occurrenceStart, valueOnly))
                         values.add(withContext(fields(occurrence, rule.get("fields")), node, rule));
                     continue;
                 }
@@ -274,8 +276,19 @@ public final class XoaiExportMapping {
         return false;
     }
 
+    private static boolean selectsOnlyValue(JsonNode fields) {
+        for (JsonNode field : fields) {
+            JsonNode selector = field.get("select");
+            Iterable<JsonNode> paths = selector.isArray() ? selector : List.of(selector);
+            for (JsonNode path : paths) {
+                if (!":value".equals(path.textValue())) return false;
+            }
+        }
+        return true;
+    }
+
     /** Start fields delimit groups. Leading authority metadata belongs to the first value, if present. */
-    private static List<Node> occurrences(Node element, String start) {
+    private static List<Node> occurrences(Node element, String start, boolean valueOnly) {
         List<Node> groups = new ArrayList<>();
         Node current = null;
         for (Node child = element.getFirstChild(); child != null; child = child.getNextSibling()) {
@@ -285,6 +298,8 @@ public final class XoaiExportMapping {
                 if (current == null || !groups.isEmpty()) current = element.cloneNode(false);
                 groups.add(current);
             } else if (groups.isEmpty()) {
+                // A leading language cannot affect a projection that only reads value.
+                if (valueOnly && "language".equals(fieldName)) continue;
                 if (!"value".equals(start) || !Set.of("authority", "confidence").contains(fieldName))
                     throw new IllegalArgumentException("Ambiguous occurrence: field " + fieldName + " precedes " + start);
                 if (current == null) current = element.cloneNode(false);
