@@ -317,4 +317,66 @@ class XoaiExportMappingTest {
         assertEquals(XoaiExportMapping.canonicalHash(a), XoaiExportMapping.canonicalHash(b));
         assertNotEquals(XoaiExportMapping.canonicalHash(a), XoaiExportMapping.canonicalHash(ExportJson.JSON.readTree("{\"b\":[2,1],\"a\":{\"y\":1,\"x\":2}}")));
     }
+
+    private static final String DC_GROUP = """
+            {"items":{"forEach":["dc.title.*","dcterms.title.*"],"occurrenceStart":"value",
+              "includeContext":["path","qualifier"],"fields":{
+                "value":{"select":":value","type":"string","many":false},
+                "language":{"select":":language","type":"string","many":false}}}}
+            """;
+
+    @Test void dcLanguageIsInheritedForEveryValueWithoutChangingSourceOrPath() throws Exception {
+        var document = ExportXml.parse("""
+            <metadata xmlns="http://www.lyncode.com/xoai"><element name="dc"><element name="title">
+              <element name="es_CO"><field name="value">Uno</field><field name="value">Dos</field></element>
+              <element name="alternative">
+                <element name="eng"><field name="value">One</field></element>
+                <element name="none"><field name="value">Two</field></element>
+                <element name="*"><field name="value">Three</field></element>
+              </element>
+            </element></element></metadata>
+            """);
+        var items = mapping(DC_GROUP).project(document).path("items");
+        assertEquals(5, items.size());
+        for (int i = 0; i < 2; i++) {
+            assertEquals("es_CO", items.get(i).path("language").asText());
+            assertEquals("dc.title.es_CO", items.get(i).path("path").asText());
+            assertFalse(items.get(i).has("qualifier"));
+        }
+        assertEquals("eng", items.get(2).path("language").asText());
+        for (int i = 2; i < 5; i++) assertEquals("alternative", items.get(i).path("qualifier").asText());
+        assertFalse(items.get(3).has("language"));
+        assertFalse(items.get(4).has("language"));
+        assertEquals(5, document.getElementsByTagNameNS("*", "field").getLength());
+    }
+
+    @Test void explicitLanguageAndNonDcPathsRetainTheirOriginalMeaning() throws Exception {
+        var items = mapping(DC_GROUP).project("""
+            <metadata><element name="dc"><element name="title">
+              <element name="spa"><field name="value">A</field><field name="language">pt</field></element>
+            </element></element><element name="dcterms"><element name="title">
+              <element name="alternative"><element name="eng"><field name="value">B</field></element></element>
+            </element></element></metadata>
+            """).path("items");
+        assertEquals("spa", items.get(0).path("qualifier").asText());
+        assertEquals("pt", items.get(0).path("language").asText());
+        assertEquals("alternative.eng", items.get(1).path("qualifier").asText());
+        assertFalse(items.get(1).has("language"));
+    }
+
+    @Test void flatDcPreservesAmbiguousQualifiersAndRecognizesKnownLanguages() throws Exception {
+        var profile = mapping(DC_GROUP.replace("\"occurrenceStart\":\"value\",", ""));
+        for (String name : new String[]{"id", "uri", "doi", "iso", "alternative", "xyz", "spa", "pt-BR", "en"}) {
+            var document = ExportXml.parse("""
+                <metadata><element name="dc"><element name="title"><element name="%s">
+                  <field name="value">A</field>
+                </element></element></element></metadata>
+                """.formatted(name));
+            var item = profile.project(document).at("/items/0");
+            boolean language = java.util.Set.of("spa", "pt-BR", "en").contains(name);
+            assertEquals(name, item.path(language ? "language" : "qualifier").asText());
+            assertFalse(item.has(language ? "qualifier" : "language"));
+            assertEquals(1, document.getElementsByTagName("field").getLength());
+        }
+    }
 }
