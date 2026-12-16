@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.lareferencia.core.domain.ApplicationWorkerConfiguration;
+import org.lareferencia.core.worker.indexing.SolrIndexProfiles;
 import org.lareferencia.core.repository.jpa.ApplicationWorkerConfigurationRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -146,10 +147,38 @@ public class ApplicationWorkerConfigurationService {
     @Transactional public ApplicationWorkerConfiguration replace(String engineType, String key, JsonNode configuration, String updatedBy) {
         ApplicationWorkerConfiguration row = require(engineType, key);
         if (!row.isAvailable()) throw new ApplicationActionPolicyException("WORKER_CONFIGURATION_UNAVAILABLE", "Unavailable worker configuration cannot be updated");
-        validator.validateConfiguration(row.getDefinition().path("schema"), configuration);
-        String bean = row.getDefinition().path("beanName").asText();
-        introspector.validate(key, configuration, property -> profileValues(engineType, property, bean));
-        row.setConfiguration(configuration.deepCopy()); row.setUpdatedBy(updatedBy); return repository.save(row);
+        return saveSettings(row, configuration, updatedBy);
+    }
+
+    /** Register a new identity or rename a profile without changing other workers or their audit fields. */
+    @Transactional
+    public ApplicationWorkerConfiguration saveProfile(String engineType, WorkerConfigurationDescriptor profile,
+            JsonNode settings, String updatedBy) {
+        var descriptor = introspector.describe(profile.getKey(), profile.getBeanName(), profile);
+        var row = repository.findByEngineTypeAndWorkerKey(engineType, profile.getKey())
+                .orElseGet(ApplicationWorkerConfiguration::new);
+        row.setEngineType(engineType);
+        row.setWorkerKey(profile.getKey());
+        row.setDefinition(definition(descriptor));
+        row.setAvailable(true);
+        row.setLastSeenAt(OffsetDateTime.now());
+        return saveSettings(row, settings, updatedBy);
+    }
+
+    /** The generic worker endpoint and the profile editor must apply identical validation. */
+    private ApplicationWorkerConfiguration saveSettings(ApplicationWorkerConfiguration row, JsonNode settings, String updatedBy) {
+        JsonNode definition = row.getDefinition();
+        validator.validateConfiguration(definition.path("schema"), settings);
+        if (SolrIndexProfiles.isCustom(definition)) {
+            // Check every destination that the shared indexer checks when it starts.
+            introspector.customProfile(row).validate(settings, property -> valuesByBean(row.getEngineType(), property));
+        } else {
+            String bean = definition.path("beanName").asText();
+            introspector.validate(row.getWorkerKey(), settings, property -> profileValues(row.getEngineType(), property, bean));
+        }
+        row.setConfiguration(settings.deepCopy());
+        row.setUpdatedBy(updatedBy);
+        return repository.save(row);
     }
 
     private ObjectNode defaults(WorkerConfigurationDescriptor descriptor) {
@@ -167,6 +196,7 @@ public class ApplicationWorkerConfigurationService {
     }
     private ObjectNode definition(WorkerConfigurationDescriptor descriptor) {
         ObjectNode result = mapper.createObjectNode(); result.put("key", descriptor.getKey()); result.put("beanName", descriptor.getBeanName());
+        if (descriptor.getProfile() != null) result.set("profile", mapper.valueToTree(descriptor.getProfile()));
         if (descriptor.getResultKey() != null) result.put("resultKey", descriptor.getResultKey());
         ObjectNode schema = result.putObject("schema"); schema.put("type", "object"); schema.put("additionalProperties", false);
         ObjectNode properties = schema.putObject("properties");

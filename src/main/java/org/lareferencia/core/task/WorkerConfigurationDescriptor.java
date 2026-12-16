@@ -17,6 +17,9 @@ import lombok.Setter;
 @Getter
 @Setter
 public class WorkerConfigurationDescriptor {
+    /** Display metadata is kept outside the values applied to the worker's setters. */
+    public record Profile(String type, String origin, String identifier, String name) { }
+    private Profile profile;
     private String key;
     private String beanName;
     /** Stable result identity when several configurations share a prototype. */

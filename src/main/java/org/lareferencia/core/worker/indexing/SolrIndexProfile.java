@@ -6,12 +6,36 @@ import java.util.function.Function;
 
 import org.lareferencia.core.task.ApplicationActionPolicyException;
 import org.lareferencia.core.task.WorkerConfigurationDescriptor;
+import org.lareferencia.core.task.WorkerConfigurationProperty;
 import org.lareferencia.core.worker.validation.validator.FieldExpressionEvaluator;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
 /** Settings shared by the INDEX and UNINDEX steps of one publication. */
 public class SolrIndexProfile extends WorkerConfigurationDescriptor {
+    public SolrIndexProfile() {
+        setProfile(new Profile("SOLR_INDEX", "SYSTEM", null, null));
+    }
+
+    /** Copies only the trusted prototype and its editable schema, never an XML action or its policy. */
+    public SolrIndexProfile custom(String identifier, String name) {
+        var profile = new SolrIndexProfile();
+        profile.setKey(identifier + "Indexer");
+        profile.setResultKey(profile.getKey() + "Worker");
+        profile.setBeanName(getBeanName());
+        profile.setOperationProperties(getOperationProperties());
+        // Never advertise the system collection as a default for a different publication.
+        profile.setProperties(getProperties().stream().map(property -> {
+            if (!"solrUrl".equals(property.getName())) return property;
+            var url = new WorkerConfigurationProperty();
+            url.setName(property.getName());
+            url.setDescription(property.getDescription());
+            return url;
+        }).toList());
+        profile.setProfile(new Profile("SOLR_INDEX", "ADMIN", identifier, name));
+        return profile;
+    }
+
     @Override
     public void validate(JsonNode settings, Function<String, Map<String, String>> valuesByProfile) {
         String expression = settings.path("filterExpression").asText("");

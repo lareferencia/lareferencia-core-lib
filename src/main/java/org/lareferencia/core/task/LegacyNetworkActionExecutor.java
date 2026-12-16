@@ -25,6 +25,7 @@ import org.apache.logging.log4j.Logger;
 import org.lareferencia.core.domain.Network;
 import org.lareferencia.core.repository.jpa.NetworkRepository;
 import org.lareferencia.core.worker.IWorker;
+import org.lareferencia.core.worker.indexing.SolrIndexProfiles;
 import org.lareferencia.core.worker.NetworkRunningContext;
 import org.springframework.context.ApplicationContext;
 
@@ -109,7 +110,11 @@ public class LegacyNetworkActionExecutor implements INetworkActionExecutor {
                 .sorted(Map.Entry.comparingByKey())
                 .map(Map.Entry::getValue).toList();
         if (!discovered.isEmpty()) setActions(discovered);
-        return actionCatalog.order(getEngineType(), actions);
+        // Cache only XML beans. A rolled-back profile creation must never leak into the executor.
+        List<NetworkAction> combined = new ArrayList<>(actions);
+        applicationContext.getBeansOfType(SolrIndexProfiles.class).values()
+                .forEach(profiles -> combined.addAll(profiles.discover()));
+        return actionCatalog.order(getEngineType(), combined);
     }
 
     /**
@@ -135,6 +140,9 @@ public class LegacyNetworkActionExecutor implements INetworkActionExecutor {
     public TaskSubmission submitAction(String actionName, boolean isIncremental, Network network) {
         actionCatalog.requireEnabled(getEngineType(), actionName);
         NetworkAction action = actionsByName.get(actionName);
+        if (action == null) {
+            action = getAvailableActions().stream().filter(item -> actionName.equals(item.getName())).findFirst().orElse(null);
+        }
         if (action == null) throw new ApplicationActionPolicyException("ACTION_NOT_FOUND", "Action is not configured: " + actionName);
         return taskManager.submitWorkers(prepareAction(action, isIncremental, network)).requireAccepted();
     }

@@ -100,6 +100,34 @@ public class ApplicationActionCatalogService {
         return new ReconciliationResult(engineType, bootstrap, created, updated, unavailable, List.of());
     }
 
+    /** Add just this pair, preserving the rest of the catalogue and any policy on rename. */
+    @Transactional
+    public void saveProfileActions(String engine, List<NetworkAction> actions, boolean creating, String user) {
+        int position = list(engine).stream().mapToInt(ApplicationAction::getExecutionOrder).max().orElse(-1) + 1;
+        for (var action : actions) {
+            var row = repository.findByEngineTypeAndActionKey(engine, action.getName()).orElse(null);
+            if (creating) {
+                if (row != null) {
+                    throw new ApplicationActionPolicyException("INDEX_PROFILE_CONFLICT", "Action key already exists.");
+                }
+                row = new ApplicationAction();
+                row.setEngineType(engine);
+                row.setActionKey(action.getName());
+                row.setExecutionOrder(position++);
+                row.setEnabled(false);
+                row.setAvailable(true);
+                row.setConfiguration(defaultConfiguration(action));
+            } else if (row == null || !row.getDefinition().path("workerKeys").path(0).asText()
+                    .equals(action.getSteps().get(0).configurationKey())) {
+                throw new ApplicationActionPolicyException("INDEX_PROFILE_CONFLICT", "Unexpected action owner.");
+            }
+            row.setDefinition(definition(action));
+            row.setLastSeenAt(OffsetDateTime.now());
+            row.setUpdatedBy(user);
+            repository.save(row);
+        }
+    }
+
     @Transactional(readOnly = true)
     public List<ApplicationAction> list(String engineType) {
         return repository.findAllByEngineTypeOrderByExecutionOrderAscActionKeyAsc(engineType);
@@ -262,6 +290,8 @@ public class ApplicationActionCatalogService {
         node.put("name", action.getDescription());
         node.put("description", action.getDescription());
         node.put("incremental", action.isIncremental());
+        if (action.getProfileAction() != null) node.set("profileAction", objectMapper.valueToTree(action.getProfileAction()));
+        if (action.isManualOnly()) node.put("manualOnly", true);
         node.put("schedulable", Boolean.TRUE.equals(action.getRunOnSchedule()));
         if (action.getVersion() != null) node.put("version", action.getVersion());
         if (action.getProcessKey() != null) node.put("processKey", action.getProcessKey());

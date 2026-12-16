@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
+import org.lareferencia.core.domain.ApplicationWorkerConfiguration;
+import org.lareferencia.core.worker.indexing.SolrIndexProfiles;
 import org.springframework.context.ApplicationContext;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.stereotype.Service;
@@ -45,12 +47,17 @@ public class WorkerConfigurationIntrospector {
             } catch (IntrospectionException exception) { throw new IllegalStateException("Cannot inspect worker " + beanName, exception); }
         }
         if (declared != null) {
+            result.setProfile(declared.getProfile());
             result.setResultKey(declared.getResultKey());
             result.setOperationProperties(declared.getOperationProperties());
             declared.getOperationProperties().forEach(properties::remove);
         }
         result.setProperties(properties.values().stream().toList());
         return result;
+    }
+
+    WorkerConfigurationDescriptor customProfile(ApplicationWorkerConfiguration row) {
+        return context.getBean(SolrIndexProfiles.class).restore(row);
     }
 
     /** Resolve the trusted XML descriptor, never a validator class supplied in the request. */

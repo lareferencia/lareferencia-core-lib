@@ -78,7 +78,7 @@ public class NetworkActionkManager {
 		workerConfiguration.reconcile(executor.getEngineType(), actions, "system:startup");
 		actionCatalog.removeWorkerConfiguration(executor.getEngineType(), actions);
 		networkRepository.findAll().forEach(network -> networkActionConfiguration.reconcile(network,
-				executor.getEngineType(), executor.getAvailableActions()));
+				executor.getEngineType(), actions));
 		scheduleAllNetworks();
 	}
 

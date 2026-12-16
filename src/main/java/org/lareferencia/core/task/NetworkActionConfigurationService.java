@@ -74,6 +74,7 @@ public class NetworkActionConfigurationService {
 
     @Transactional(readOnly = true)
     public boolean canSchedule(Network network, String engineType, NetworkAction descriptor) {
+        if (descriptor.isManualOnly()) return false;
         ApplicationAction action = catalog.require(engineType, descriptor.getName());
         return repository.findByNetworkIdAndApplicationActionId(network.getId(), action.getId())
                 .map(row -> row.isEnabled() && row.isScheduleEnabled())
@@ -94,6 +95,9 @@ public class NetworkActionConfigurationService {
     public NetworkActionConfiguration replace(Network network, String engineType, String actionKey, boolean enabled,
             boolean scheduleEnabled, JsonNode configuration, String updatedBy) {
         ApplicationAction application = catalog.require(engineType, actionKey);
+        if (scheduleEnabled && application.getDefinition().path("manualOnly").asBoolean()) {
+            throw new ApplicationActionPolicyException("ACTION_MANUAL_ONLY", "This action can only run manually.");
+        }
         NetworkActionConfiguration row = repository.findByNetworkIdAndApplicationActionId(network.getId(), application.getId())
                 .orElseGet(NetworkActionConfiguration::new);
         ObjectNode effective = mapper.createObjectNode();

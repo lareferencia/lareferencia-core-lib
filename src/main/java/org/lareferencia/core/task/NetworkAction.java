@@ -127,6 +127,16 @@ public class NetworkAction {
 	@JsonIgnore @Getter @Setter
 	JsonNode configurationSchema;
 
+	/** Clients can translate the operation without parsing the human-readable description. */
+	public record ProfileAction(String operation, String name) { }
+
+	@JsonIgnore @Getter @Setter
+	ProfileAction profileAction;
+
+	/** Explicit prohibition, independent of legacy scheduling defaults. */
+	@JsonIgnore @Getter @Setter
+	boolean manualOnly;
+
 	@JsonIgnore @Getter @Setter
 	JsonNode uiSchema;
 
