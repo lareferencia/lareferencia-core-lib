@@ -88,6 +88,14 @@ public class FieldExpressionEvaluator extends AbstractEvaluator<Boolean> {
 	private final QuantifierValues quantifier;
     private CompiledFieldExpression compiled;
 
+    /** Compile once per worker. Reject invalid regexes even if the field is absent from every record. */
+    public static Predicate<OAIRecordMetadata> compileFilter(String expression) {
+        var evaluator = new FieldExpressionEvaluator(QuantifierValues.ONE_OR_MORE);
+        var prepared = evaluator.prepare(expression);
+        if (prepared.regexError() != null) throw prepared.regexError();
+        return metadata -> evaluator.evaluate(expression, metadata);
+    }
+
 	/**
 	 * Creates an expression evaluator with the specified quantifier.
 	 * 

@@ -121,11 +121,19 @@ public class ApplicationWorkerConfigurationService {
 
     @Transactional(readOnly = true)
     public Map<String, String> valuesByBean(String engineType, String property) {
+        return profileValues(engineType, property, null);
+    }
+
+    private Map<String, String> profileValues(String engineType, String property, String beanName) {
         Map<String, String> values = new LinkedHashMap<>();
         for (var row : list(engineType)) {
             if (!row.isAvailable()) continue;
+            JsonNode definition = row.getDefinition();
+            if (beanName != null && !beanName.equals(definition.path("beanName").asText())) continue;
             JsonNode value = row.getConfiguration().path(property);
-            if (!value.isNull() && value.isValueNode()) values.put(row.getDefinition().path("beanName").asText(), value.asText());
+            if (value.isMissingNode()) value = definition.path("schema").path("properties").path(property).path("default");
+            String identity = definition.path("resultKey").asText(definition.path("beanName").asText());
+            if (!value.isNull() && value.isValueNode()) values.put(identity, value.asText());
         }
         return values;
     }
@@ -139,6 +147,8 @@ public class ApplicationWorkerConfigurationService {
         ApplicationWorkerConfiguration row = require(engineType, key);
         if (!row.isAvailable()) throw new ApplicationActionPolicyException("WORKER_CONFIGURATION_UNAVAILABLE", "Unavailable worker configuration cannot be updated");
         validator.validateConfiguration(row.getDefinition().path("schema"), configuration);
+        String bean = row.getDefinition().path("beanName").asText();
+        introspector.validate(key, configuration, property -> profileValues(engineType, property, bean));
         row.setConfiguration(configuration.deepCopy()); row.setUpdatedBy(updatedBy); return repository.save(row);
     }
 
@@ -157,6 +167,7 @@ public class ApplicationWorkerConfigurationService {
     }
     private ObjectNode definition(WorkerConfigurationDescriptor descriptor) {
         ObjectNode result = mapper.createObjectNode(); result.put("key", descriptor.getKey()); result.put("beanName", descriptor.getBeanName());
+        if (descriptor.getResultKey() != null) result.put("resultKey", descriptor.getResultKey());
         ObjectNode schema = result.putObject("schema"); schema.put("type", "object"); schema.put("additionalProperties", false);
         ObjectNode properties = schema.putObject("properties");
         descriptor.getProperties().forEach(property -> {

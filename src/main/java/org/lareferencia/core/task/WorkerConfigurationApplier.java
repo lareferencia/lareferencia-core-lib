@@ -58,7 +58,7 @@ public class WorkerConfigurationApplier {
             if (!(worker instanceof OperationAwareWorker target)) {
                 throw new IllegalArgumentException("Worker does not support operations: " + step.beanName());
             }
-            target.selectOperation(step.operation(), property -> configurations.valuesByBean(engineType, property));
+            target.selectOperation(step, property -> configurations.valuesByBean(engineType, property));
         }
     }
 

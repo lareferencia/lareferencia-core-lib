@@ -23,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.lareferencia.core.domain.Network;
+import org.lareferencia.core.domain.IndexingResult;
 import org.lareferencia.core.domain.SnapshotIndexStatus;
 import org.lareferencia.core.metadata.*;
 import org.lareferencia.core.repository.validation.ValidationDatabaseManager;
@@ -116,8 +117,8 @@ class FullRebuildReadFailureTest {
         when(manifests.read(any())).thenReturn("MISSING".equals(scope) ? Optional.empty() : Optional.of(fingerprint));
         ReflectionTestUtils.setField(worker, "validationManifestStore", manifests);
         when(worker.snapshotStore.getPreviousSnapshotId(1L)).thenReturn(parentId);
-        when(results.workerStatus(10L, "frontend")).thenReturn(parentStatus);
-        when(results.workerStatus(1L, "frontend")).thenReturn(currentStatus);
+        when(results.workerResult(10L, "frontend")).thenReturn(result(parentStatus));
+        when(results.workerResult(1L, "frontend")).thenReturn(result(currentStatus));
         var calls = captureUpdates();
         var response = mock(QueryResponse.class);
         when(response.getResults()).thenReturn(new SolrDocumentList());
@@ -129,6 +130,10 @@ class FullRebuildReadFailureTest {
         assertEquals(List.of(DELETE_NETWORK, FIRST_PAGE,
                 "<add><doc><field name=\"id\">second</field></doc></add>", "<commit/>"), calls);
         verify(results).record(eq(1L), eq(0L), eq("frontend"), argThat(r -> r.status() == SnapshotIndexStatus.INDEXED));
+    }
+
+    private static IndexingResult result(SnapshotIndexStatus status) {
+        return status == SnapshotIndexStatus.UNKNOWN ? null : new IndexingResult(status, "test", java.time.Instant.EPOCH, null);
     }
 
     @Test void rebuildSkipsTombstonesAndInvalidRecordsWithoutXml() throws Exception {

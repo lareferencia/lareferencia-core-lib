@@ -8,10 +8,13 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 import org.springframework.context.ApplicationContext;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.stereotype.Service;
+
+import com.fasterxml.jackson.databind.JsonNode;
 
 /** Discovers editable scalar JavaBean properties without exposing worker runtime state or dependencies. */
 @Service
@@ -34,18 +37,27 @@ public class WorkerConfigurationIntrospector {
         if (type != null) {
             try {
                 for (PropertyDescriptor property : Introspector.getBeanInfo(type).getPropertyDescriptors()) {
-                    if (RUNTIME_PROPERTIES.contains(property.getName()) || PROXY_PROPERTIES.contains(property.getName()) || property.getWriteMethod() == null
+                    if (Boolean.TRUE.equals(property.getValue("transient")) || RUNTIME_PROPERTIES.contains(property.getName())
+                            || PROXY_PROPERTIES.contains(property.getName()) || property.getWriteMethod() == null
                             || !supported(property.getPropertyType())) continue;
                     properties.computeIfAbsent(property.getName(), name -> property(name, property, workerInstance));
                 }
             } catch (IntrospectionException exception) { throw new IllegalStateException("Cannot inspect worker " + beanName, exception); }
         }
         if (declared != null) {
+            result.setResultKey(declared.getResultKey());
             result.setOperationProperties(declared.getOperationProperties());
             declared.getOperationProperties().forEach(properties::remove);
         }
         result.setProperties(properties.values().stream().toList());
         return result;
+    }
+
+    /** Resolve the trusted XML descriptor, never a validator class supplied in the request. */
+    public void validate(String key, JsonNode settings, Function<String, Map<String, String>> valuesByProfile) {
+        context.getBeansOfType(WorkerConfigurationDescriptor.class).values().stream()
+                .filter(descriptor -> key.equals(descriptor.getKey())).findFirst()
+                .ifPresent(descriptor -> descriptor.validate(settings, valuesByProfile));
     }
 
     private WorkerConfigurationProperty property(String name, PropertyDescriptor descriptor, Object instance) {

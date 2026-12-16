@@ -37,9 +37,14 @@ public class SnapshotIndexingService {
     /** A legacy summary cannot prove that a particular indexer ran. */
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
     public SnapshotIndexStatus workerStatus(Long snapshotId, String worker) {
-        SnapshotIndexingResults state = find(snapshotId, false);
-        IndexingResult result = state == null ? null : state.results().get(worker);
+        IndexingResult result = workerResult(snapshotId, worker);
         return result == null ? SnapshotIndexStatus.UNKNOWN : result.status();
+    }
+
+    @Transactional(readOnly = true)
+    public IndexingResult workerResult(Long snapshotId, String worker) {
+        SnapshotIndexingResults state = find(snapshotId, false);
+        return state == null ? null : state.results().get(worker);
     }
 
     /**

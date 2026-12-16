@@ -267,6 +267,12 @@ public class ApplicationActionCatalogService {
         if (action.getProcessKey() != null) node.put("processKey", action.getProcessKey());
         ArrayNode workers = node.putArray("workers");
         action.getWorkers().forEach(workers::add);
+        // Keep the bean list for legacy clients and identify shared profiles for the admin.
+        var steps = action.getSteps();
+        if (steps.stream().anyMatch(step -> step.operation() != null)) {
+            ArrayNode keys = node.putArray("workerKeys");
+            steps.forEach(step -> keys.add(step.configurationKey()));
+        }
         ArrayNode properties = node.putArray("properties");
         action.getProperties().forEach(property -> properties.addObject().put("name", property.getName())
                 .put("description", property.getDescription()));
