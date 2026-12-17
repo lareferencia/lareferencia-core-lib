@@ -150,6 +150,19 @@ public class ApplicationWorkerConfigurationService {
         return saveSettings(row, configuration, updatedBy);
     }
 
+    @Transactional
+    public void deleteUnavailable(String engineType, String key) {
+        // Keep the availability check and removal together even if the catalog is refreshed.
+        var row = repository.findForUpdateByEngineTypeAndWorkerKey(engineType, key)
+                .orElseThrow(() -> new ApplicationActionPolicyException("WORKER_CONFIGURATION_NOT_FOUND",
+                        "Worker configuration '" + key + "' was not found"));
+        if (row.isAvailable() || row.getDefinition().hasNonNull("profile")) {
+            throw new ApplicationActionPolicyException("WORKER_CONFIGURATION_PROTECTED",
+                    "Only unavailable workers without an indexing profile can be removed");
+        }
+        repository.delete(row);
+    }
+
     /** Register a new identity or rename a profile without changing other workers or their audit fields. */
     @Transactional
     public ApplicationWorkerConfiguration saveProfile(String engineType, WorkerConfigurationDescriptor profile,
