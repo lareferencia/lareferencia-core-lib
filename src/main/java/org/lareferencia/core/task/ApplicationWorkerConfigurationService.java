@@ -199,8 +199,16 @@ public class ApplicationWorkerConfigurationService {
         if (descriptor.getProfile() != null) result.set("profile", mapper.valueToTree(descriptor.getProfile()));
         if (descriptor.getResultKey() != null) result.put("resultKey", descriptor.getResultKey());
         ObjectNode schema = result.putObject("schema"); schema.put("type", "object"); schema.put("additionalProperties", false);
-        ObjectNode properties = schema.putObject("properties");
-        descriptor.getProperties().forEach(property -> {
+        schema.set("properties", propertySchemas(descriptor.getProperties()));
+        if (!descriptor.getCopyProperties().isEmpty()) {
+            result.set("copyProperties", propertySchemas(descriptor.getCopyProperties()));
+        }
+        return result;
+    }
+
+    private ObjectNode propertySchemas(List<WorkerConfigurationProperty> fields) {
+        ObjectNode properties = mapper.createObjectNode();
+        fields.forEach(property -> {
             ObjectNode p = properties.putObject(property.getName()); p.put("type", property.getType()); p.put("title", property.getDescription());
             if (property.getDefaultValue() == null) return;
             switch (property.getType()) {
@@ -210,6 +218,6 @@ public class ApplicationWorkerConfigurationService {
                 default -> p.put("default", property.getDefaultValue());
             }
         });
-        return result;
+        return properties;
     }
 }

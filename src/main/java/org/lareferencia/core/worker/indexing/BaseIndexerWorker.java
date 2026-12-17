@@ -34,7 +34,6 @@ public abstract class BaseIndexerWorker extends BaseBatchWorker<ValidationRecord
     @Autowired private ValidationManifestStore validationManifestStore;
     private Map<String, String> indexerUrls = Map.of();
     private String indexerKey;
-    private String configurationHash;
     private Long indexingSnapshotId;
     private long indexingGeneration;
     private boolean committed;
@@ -43,9 +42,8 @@ public abstract class BaseIndexerWorker extends BaseBatchWorker<ValidationRecord
     public final void setBeanName(String name) { indexerKey = name; }
 
     /** A shared prototype must never borrow another publication's incremental baseline. */
-    protected final void useIndexProfile(String resultKey, String hash) {
+    protected final void useIndexProfile(String resultKey) {
         indexerKey = resultKey;
-        configurationHash = hash;
     }
 
     /** Optional XML mapping from publisher bean names to their Solr cores. */
@@ -109,10 +107,6 @@ public abstract class BaseIndexerWorker extends BaseBatchWorker<ValidationRecord
         IndexingResult previous = indexingResults.workerResult(parent, indexerKey);
         SnapshotIndexStatus status = previous == null ? SnapshotIndexStatus.UNKNOWN : previous.status();
         if (status != SnapshotIndexStatus.INDEXED) return "parent snapshot " + parent + " has status " + status;
-        if (configurationHash != null && (!configurationHash.equals(previous.configurationHash())
-                || current != null && !configurationHash.equals(current.configurationHash()))) {
-            return "indexing configuration changed or was not recorded";
-        }
         return null;
     }
 
@@ -151,7 +145,7 @@ public abstract class BaseIndexerWorker extends BaseBatchWorker<ValidationRecord
                 if (error == null && isCancellationRequested()) error = "Indexing cancelled";
                 if (error == null && !committed) error = "Indexing did not complete its commit";
                 IndexingResult result = new IndexingResult(error == null ? SnapshotIndexStatus.INDEXED
-                        : SnapshotIndexStatus.FAILED, runningContext.getActionKey(), Instant.now(), error, configurationHash);
+                        : SnapshotIndexStatus.FAILED, runningContext.getActionKey(), Instant.now(), error);
                 // Cancellation interrupts the runner. Persist its result before restoring that token.
                 boolean interrupted = Thread.interrupted();
                 try {

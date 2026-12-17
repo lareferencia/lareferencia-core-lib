@@ -26,6 +26,8 @@ public class WorkerConfigurationDescriptor {
     private String resultKey;
     /** Legacy setters superseded by explicit operations on this configuration only. */
     private List<String> operationProperties = List.of();
+    /** Extra settings offered when creating a profile from this template. */
+    private List<WorkerConfigurationProperty> copyProperties = List.of();
     private List<WorkerConfigurationProperty> properties = new ArrayList<>();
 
     public String resultKey() {

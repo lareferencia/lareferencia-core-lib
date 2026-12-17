@@ -48,6 +48,7 @@ public class WorkerConfigurationIntrospector {
         }
         if (declared != null) {
             result.setProfile(declared.getProfile());
+            result.setCopyProperties(declared.getCopyProperties());
             result.setResultKey(declared.getResultKey());
             result.setOperationProperties(declared.getOperationProperties());
             declared.getOperationProperties().forEach(properties::remove);

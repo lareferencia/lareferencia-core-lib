@@ -2,6 +2,7 @@ package org.lareferencia.core.worker.indexing;
 
 import java.net.URI;
 import java.util.Map;
+import java.util.stream.Stream;
 import java.util.function.Function;
 
 import org.lareferencia.core.task.ApplicationActionPolicyException;
@@ -25,7 +26,7 @@ public class SolrIndexProfile extends WorkerConfigurationDescriptor {
         profile.setBeanName(getBeanName());
         profile.setOperationProperties(getOperationProperties());
         // Never advertise the system collection as a default for a different publication.
-        profile.setProperties(getProperties().stream().map(property -> {
+        profile.setProperties(Stream.concat(getProperties().stream(), getCopyProperties().stream()).map(property -> {
             if (!"solrUrl".equals(property.getName())) return property;
             var url = new WorkerConfigurationProperty();
             url.setName(property.getName());

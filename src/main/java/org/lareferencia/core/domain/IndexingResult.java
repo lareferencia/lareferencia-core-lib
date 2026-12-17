@@ -4,13 +4,9 @@ import java.time.Instant;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 
-/** The optional configuration hash keeps older snapshot JSON readable. */
+/** Latest completed attempt for one indexing worker bean. */
 public record IndexingResult(SnapshotIndexStatus status, String actionName,
-        @JsonFormat(shape = JsonFormat.Shape.STRING) Instant finishedAt, String error, String configurationHash) {
-    public IndexingResult(SnapshotIndexStatus status, String actionName, Instant finishedAt, String error) {
-        this(status, actionName, finishedAt, error, null);
-    }
-
+        @JsonFormat(shape = JsonFormat.Shape.STRING) Instant finishedAt, String error) {
     public IndexingResult {
         if (status != SnapshotIndexStatus.INDEXED && status != SnapshotIndexStatus.FAILED) {
             throw new IllegalArgumentException("An indexing result must be INDEXED or FAILED");

@@ -30,7 +30,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import org.apache.commons.codec.digest.DigestUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.solr.client.solrj.SolrQuery;
@@ -163,15 +162,8 @@ public class IndexerWorker extends BaseIndexerWorker implements OperationAwareWo
 			// Check the effective URL again for installations upgraded with overlapping defaults.
 			SolrIndexProfile.requireSeparateCollection(key, solrUrl, valuesByProfile.apply("solrUrl"));
 		}
-		useIndexProfile(key, configurationHash());
+		useIndexProfile(key);
 		selectOperation(step.operation(), valuesByProfile);
-	}
-
-	/** Only changes affecting the destination or output require replaying unchanged records. */
-	private String configurationHash() {
-		return DigestUtils.sha256Hex(String.join("\u0000", solrUrl, targetSchemaName, solrNetworkIDField,
-				solrRecordIDField, solrRecordIDValue, Boolean.toString(indexDeletedRecords),
-				Boolean.toString(indexNetworkAttributes), filterExpression));
 	}
 
 	@Override
