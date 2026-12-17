@@ -17,14 +17,14 @@ import org.lareferencia.core.util.PathUtils;
         editorSuggestions = "enrichment-sqlite",
         documentation = {
             @ValidatorRuleMeta.Documentation(language = "es",
-                    usage = "Seleccioná la edición SQLite de enriquecimientos publicada para la red. En cada correspondencia indicá el productor, el campo publicado y la propiedad que se leerá. Podés indicar un destino XOAI. Se buscan las filas por ID de catálogo.",
-                    example = "Para importar una clasificación, asigná la propiedad value del origen dc.subject.ford al destino dc.subject.ford. Si la edición devuelve Engenharia y ese valor ya existe, se conserva sin duplicarlo."),
+                    usage = "Seleccioná el productor, el campo publicado y el destino XOAI. Cada ocurrencia con value se importa con todas sus propiedades escalares. La condición se evalúa por ocurrencia y la búsqueda se hace por ID de catálogo.",
+                    example = "Con probability ≥ 0,40, cada ODS que supera o iguala el umbral conserva su código y su puntaje en el mismo elemento XOAI."),
             @ValidatorRuleMeta.Documentation(language = "en",
-                    usage = "Select the network’s published SQLite enrichment edition. For each mapping, enter the producer, published field and property to read. You can specify an XOAI destination. Rows are looked up by catalog ID.",
-                    example = "To import a classification, map the value property of source dc.subject.ford to destination dc.subject.ford. If the edition returns Engenharia and that value is present, it is retained without duplication."),
+                    usage = "Select a producer, published field and XOAI destination. Each occurrence with a value includes all its scalar properties. Conditions apply per occurrence. Records are matched by catalog ID.",
+                    example = "With probability ≥ 0.40, each qualifying SDG keeps its code and score in the same XOAI element."),
             @ValidatorRuleMeta.Documentation(language = "pt",
-                    usage = "Selecione a edição SQLite de enriquecimentos publicada para a rede. Em cada correspondência, indique o produtor, o campo publicado e a propriedade a ler. Pode indicar um destino XOAI. A regra procura os enriquecimentos pelo ID de catálogo.",
-                    example = "Para importar uma classificação, associe a propriedade value da origem dc.subject.ford ao destino dc.subject.ford. Se a edição devolver Engenharia e o valor já existir, conserva-se sem duplicação.")
+                    usage = "Selecione o produtor, o campo publicado e o destino XOAI. Cada ocorrência com value inclui todas as suas propriedades escalares. A condição é avaliada por ocorrência e a busca usa o ID de catálogo.",
+                    example = "Com probability ≥ 0,40, cada ODS que atinge o limite mantém o código e a pontuação no mesmo elemento XOAI.")
         })
 public class ImportEnrichments extends AbstractTransformerRule {
     private static final ObjectMapper JSON = new ObjectMapper().enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
@@ -35,7 +35,7 @@ public class ImportEnrichments extends AbstractTransformerRule {
     public List<Decision> previewDecisions() { return previewDecisions; }
 
     public record Check(String property, String operator, JsonNode expected, JsonNode observed, boolean passed) {}
-    public record Decision(String anchor, List<String> destinations, List<Check> checks, String outcome) {}
+    public record Decision(String anchor, String value, List<String> destinations, List<Check> checks, String outcome) {}
 
     public record Condition(@SchemaProperty(required = true) String property,
                             @SchemaProperty(required = true, choices = {"gte", "eq"}) String operator,
@@ -57,9 +57,8 @@ public class ImportEnrichments extends AbstractTransformerRule {
     public static class EnrichmentField {
         @SchemaProperty(order = 1, required = true) private String producer;
         @SchemaProperty(order = 2, required = true) private String source;
-        @SchemaProperty(order = 3, defaultValue = "value") private String property;
-        @SchemaProperty(order = 4) private String destination;
-        @SchemaProperty(order = 5, type = "object") private Condition condition;
+        @SchemaProperty(order = 3) private String destination;
+        @SchemaProperty(order = 4, type = "object") private Condition condition;
         String target() { return blank(destination) ? source : destination; }
     }
 
@@ -71,13 +70,19 @@ public class ImportEnrichments extends AbstractTransformerRule {
         for (String key : List.of("mappings", "groups")) {
             if (configuration.has(key)) obsolete.add(key);
         }
+        for (var field : configuration.path("fields")) {
+            if (field.has("property")) {
+                obsolete.add("fields[].property");
+                break;
+            }
+        }
         if (obsolete.isEmpty()) return;
         String profile = blank(profileName) ? "(unnamed draft)" : profileName;
         String rule = blank(ruleName) ? "ImportEnrichments" : ruleName;
         String keys = String.join(", ", obsolete);
         throw new RuleConfigurationException("ENRICHMENT_LEGACY_FORMAT", "fields",
                 "Profile '" + profile + "', rule '" + rule + "' (ImportEnrichments) contains obsolete " + keys
-                        + ". Replace it with fields and specify a producer for each entry.",
+                        + ". Use fields with one entry per producer and source, without a property selector.",
                 Map.of("profile", profile, "rule", rule, "keys", keys));
     }
 
@@ -109,6 +114,18 @@ public class ImportEnrichments extends AbstractTransformerRule {
 
     public void bind(SQLiteEnrichmentEdition edition) { this.edition = edition; }
 
+    // A linked map puts the primary value first, regardless of the producer's JSON key order.
+    private static Map<String, String> scalarFields(JsonNode content) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("value", content.get("value").asText());
+        content.fields().forEachRemaining(entry -> {
+            JsonNode scalar = entry.getValue();
+            if (scalar.isNumber() || scalar.isTextual() || scalar.isBoolean())
+                fields.put(entry.getKey(), scalar.asText());
+        });
+        return fields;
+    }
+
     @Override
     public boolean transform(SnapshotMetadata snapshot, IOAIRecord record, OAIRecordMetadata metadata) throws ValidationException {
         if (edition == null) throw new ValidationException("Enrichment rule has not been initialized");
@@ -124,23 +141,21 @@ public class ImportEnrichments extends AbstractTransformerRule {
                     var condition = field.condition;
                     JsonNode observed = condition == null ? null : content.path(condition.property());
                     boolean passed = condition == null || condition.matches(observed);
-                    JsonNode value = content.path(blank(field.property) ? "value" : field.property);
+                    JsonNode value = content.path("value");
                     String outcome;
                     if (!passed) outcome = "filtered";
                     else if (!value.isValueNode() || value.isNull() || value.asText().isBlank()) outcome = "missing";
-                    else if (metadata.containsFieldValue(field.target(), value.asText())) outcome = "present";
-                    else {
-                        metadata.addFieldOcurrence(field.target(), value.asText());
+                    else if (metadata.addStructuredOccurrence(field.target(), scalarFields(content))) {
                         changed = true;
                         outcome = "added";
-                    }
+                    } else outcome = "present";
                     if (previewDecisions != null && condition != null) {
                         var check = new Check(field.source + "/" + condition.property, condition.operator, condition.threshold, observed, passed);
-                        previewDecisions.add(new Decision(field.source, List.of(field.target()), List.of(check), outcome));
+                        previewDecisions.add(new Decision(field.source, value.asText(null), List.of(field.target()), List.of(check), outcome));
                     }
                 }
                 if (!found && field.condition != null && previewDecisions != null)
-                    previewDecisions.add(new Decision(field.source, List.of(field.target()), List.of(), "missing"));
+                    previewDecisions.add(new Decision(field.source, null, List.of(field.target()), List.of(), "missing"));
             }
             return changed;
         } catch (Exception e) { throw new ValidationException("Reading " + filename + " for " + record.getId(), e); }

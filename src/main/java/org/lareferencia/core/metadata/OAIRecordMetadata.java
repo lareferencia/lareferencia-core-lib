@@ -41,6 +41,8 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.HashSet;
 import java.util.regex.Pattern;
 
 /**
@@ -331,6 +333,54 @@ public class OAIRecordMetadata {
 			e.printStackTrace();
 		}
 	}
+
+    /**
+     * Append a sibling qualifier for a complete occurrence. Comparing the whole
+     * group keeps equal scores on different values and distinct evidence for a value.
+     */
+    public boolean addStructuredOccurrence(String destination, Map<String, String> fields) throws TransformerException {
+        if (!destination.matches("[\\w-]+(?:\\.[\\w-]+){2}") || !fields.containsKey("value"))
+            throw new IllegalArgumentException("Expected a qualified destination and a value");
+        var path = XOAIXPATHHelper.getXPATHList(destination);
+        // Drop the implicit :value so the parent is the container, not the qualifier.
+        var elements = path.subList(0, path.size() - 1);
+        var qualifier = elements.get(elements.size() - 1);
+        Node parent = uniqueFieldParent(elements);
+        if (parent == null) {
+            // A repeated ancestor can contain a match in any of its branches.
+            for (Node node : MedatadaDOMHelper.getListOfNodes(DOMDocument, qualifier.getXpath())) {
+                if (sameOccurrence(node, fields)) return false;
+            }
+            parent = findOrCreateFieldParent(elements);
+        } else {
+            for (Node node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
+                if (node instanceof Element element && "element".equals(element.getLocalName())
+                        && qualifier.getName().equals(element.getAttribute("name"))
+                        && sameOccurrence(element, fields)) return false;
+            }
+        }
+        Element occurrence = DOMDocument.createElementNS(parent.getNamespaceURI(), "element");
+        occurrence.setAttribute("name", qualifier.getName());
+        fields.forEach((name, text) -> {
+            Element field = DOMDocument.createElementNS(occurrence.getNamespaceURI(), "field");
+            field.setAttribute("name", name);
+            field.setTextContent(text);
+            occurrence.appendChild(field);
+        });
+        parent.appendChild(occurrence);
+        return true;
+    }
+
+    private static boolean sameOccurrence(Node node, Map<String, String> fields) {
+        var seen = new HashSet<String>();
+        for (Node part = node.getFirstChild(); part != null; part = part.getNextSibling()) {
+            if (!(part instanceof Element field)) continue;
+            String name = field.getAttribute("name");
+            if (!"field".equals(field.getLocalName()) || !seen.add(name)
+                    || !field.getTextContent().equals(fields.get(name))) return false;
+        }
+        return seen.size() == fields.size();
+    }
 
 	// A literal field with one possible parent needs no XPath query. If a path branches,
 	// leave the DOM untouched so XPath can choose the historical first match.
