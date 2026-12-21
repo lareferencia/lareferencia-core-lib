@@ -38,6 +38,15 @@ public class WorkerConfigurationApplier {
                     "Worker configuration schema or values are invalid: " + key);
         }
 
+        // The shared prototype accepts every record. Only a saved string can opt Thesis into that
+        // behaviour. Reject the plan before submission, leaving manual removal independent.
+        if ("thesisIndexer".equals(key) && "INDEX".equals(step.operation())
+                && !values.path("filterExpression").isTextual()) {
+            throw new ApplicationActionPolicyException("THESIS_FILTER_REQUIRED",
+                    "Review and save filterExpression in the Thesis profile before indexing. "
+                    + "Use an empty string to include all valid records.");
+        }
+
         BeanWrapper wrapper = new BeanWrapperImpl(worker);
         var fields = values.fields();
         while (fields.hasNext()) {

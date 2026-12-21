@@ -26,9 +26,12 @@ public class SolrIndexProfiles {
         this.workers = workers;
     }
 
+    public static boolean isProfile(JsonNode definition) {
+        return "SOLR_INDEX".equals(definition.path("profile").path("type").asText());
+    }
+
     public static boolean isCustom(JsonNode definition) {
-        JsonNode profile = definition.path("profile");
-        return "SOLR_INDEX".equals(profile.path("type").asText()) && "ADMIN".equals(profile.path("origin").asText());
+        return isProfile(definition) && "ADMIN".equals(definition.path("profile").path("origin").asText());
     }
 
     public SolrIndexProfile custom(String identifier, String name) {

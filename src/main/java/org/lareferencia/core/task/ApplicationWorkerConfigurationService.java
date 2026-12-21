@@ -170,6 +170,8 @@ public class ApplicationWorkerConfigurationService {
         var descriptor = introspector.describe(profile.getKey(), profile.getBeanName(), profile);
         var row = repository.findByEngineTypeAndWorkerKey(engineType, profile.getKey())
                 .orElseGet(ApplicationWorkerConfiguration::new);
+        // Only new profiles inherit defaults. Never repair a missing saved filter implicitly.
+        if (row.getConfiguration() == null) row.setConfiguration(defaults(descriptor));
         row.setEngineType(engineType);
         row.setWorkerKey(profile.getKey());
         row.setDefinition(definition(descriptor));
@@ -178,9 +180,14 @@ public class ApplicationWorkerConfigurationService {
         return saveSettings(row, settings, updatedBy);
     }
 
-    /** The generic worker endpoint and the profile editor must apply identical validation. */
+    /** Both endpoints validate the complete profile. Other workers still replace their settings. */
     private ApplicationWorkerConfiguration saveSettings(ApplicationWorkerConfiguration row, JsonNode settings, String updatedBy) {
         JsonNode definition = row.getDefinition();
+        if (SolrIndexProfiles.isProfile(definition) && settings instanceof ObjectNode changes) {
+            // Profile fields are scalar. Preserve omitted keys and let validation reject explicit nulls.
+            ObjectNode merged = row.getConfiguration().deepCopy();
+            settings = merged.setAll(changes);
+        }
         validator.validateConfiguration(definition.path("schema"), settings);
         if (SolrIndexProfiles.isCustom(definition)) {
             // Check every destination that the shared indexer checks when it starts.
