@@ -9,6 +9,7 @@ import lombok.Setter;
 import org.lareferencia.core.domain.IOAIRecord;
 import org.lareferencia.core.metadata.OAIRecordMetadata;
 import org.lareferencia.core.metadata.SnapshotMetadata;
+import org.lareferencia.core.metadata.XOAIXPATHHelper;
 import org.lareferencia.core.worker.validation.AbstractTransformerRule;
 import org.lareferencia.core.worker.validation.SchemaProperty;
 import org.lareferencia.core.worker.validation.ValidatorRuleMeta;
@@ -60,7 +61,7 @@ public class SelectFieldValuesRule extends AbstractTransformerRule {
 
     @Override
     public boolean transform(SnapshotMetadata snapshot, IOAIRecord record, OAIRecordMetadata metadata) {
-        if (!metadata.getFieldOcurrences(targetFieldName).isEmpty()) return false;
+        if (!metadata.getFieldOcurrences(XOAIXPATHHelper.destinationSelector(targetFieldName)).isEmpty()) return false;
         var allowed = allowedField == null || allowedField.isBlank() ? null : metadata.getFieldOcurrences(allowedField);
         if (allowed != null && allowed.isEmpty()) return false;
         for (String source : sourceFieldName.split(",")) {

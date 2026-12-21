@@ -54,8 +54,9 @@ class FieldContentTranslateRuleTest {
 
     private void stubSourceAndDestinationNodes(List<Node> nodes) {
         when(metadata.getFieldNodes("dc.type")).thenReturn(nodes);
-        // The rule checks all destination subfields before translating sources.
-        when(metadata.getFieldNodes("dc.type.*")).thenReturn(nodes);
+        // The destination pools direct and qualified values before translating sources.
+        when(metadata.getFieldNodes("dc.type:value")).thenReturn(nodes);
+        when(metadata.getFieldNodes("dc.type.*")).thenReturn(Collections.emptyList());
     }
 
     @Test
@@ -161,8 +162,7 @@ class FieldContentTranslateRuleTest {
         rule.setWriteFieldName("dc.type.translated");
 
         Node node = createMockNode("article");
-        when(metadata.getFieldNodes("dc.type")).thenReturn(Collections.singletonList(node));
-        when(metadata.getFieldNodes("dc.type.*")).thenReturn(Collections.emptyList());
+        stubSourceAndDestinationNodes(Collections.singletonList(node));
 
         boolean result = rule.transform(snapshotMetadata, record, metadata);
 

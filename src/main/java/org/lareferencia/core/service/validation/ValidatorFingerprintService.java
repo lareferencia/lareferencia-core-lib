@@ -45,7 +45,8 @@ public class ValidatorFingerprintService {
     static final int FORMAT_VERSION = 1;
     static final String ALGORITHM = "SHA-256";
     static final String CANONICALIZER = "validator-v1";
-    private static final String VALIDATION_ENGINE_VERSION = "validator-engine-v2";
+    // Implicit XOAI values now include descendants, even when the profile JSON is unchanged.
+    private static final String VALIDATION_ENGINE_VERSION = "validator-engine-v3";
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 

@@ -29,6 +29,20 @@ class SelectFieldValuesRuleTest {
         assertEquals(List.of("A"), input.getFieldOcurrences("out.name"));
     }
 
+    @Test void nestedInputIsEligibleButNestedWorkFieldsDoNotBlockTheDestination() throws Exception {
+        var rule = selector();
+        var input = new OAIRecordMetadata("id");
+        input.addFieldOcurrence("dc.creator.es", "Final");
+        input.addFieldOcurrence("out.name.raw", "Intermediate");
+        assertTrue(rule.transform(null, null, input));
+        assertEquals(List.of("Final"), input.getFieldOcurrences("out.name:value"));
+        assertEquals(List.of("Intermediate"), input.getFieldOcurrences("out.name.raw"));
+        assertFalse(rule.transform(null, null, input));
+        rule.setTargetFieldName("out.name:label");
+        assertTrue(rule.transform(null, null, input));
+        assertFalse(rule.transform(null, null, input));
+    }
+
     @Test void uniqueRejectsConflictsBeforeTryingAnotherSource() throws Exception {
         var rule = selector();
         rule.setSelection("unique");

@@ -13,6 +13,13 @@ class ValidatorFingerprintServiceTest {
     private final ValidatorFingerprintService service = new ValidatorFingerprintService();
 
     @Test
+    void invalidatesDirectOnlyResultsEvenForTransformationOnlyNetworks() {
+        // The v2 engine included this fingerprint in pipelines without a validator.
+        String directOnly = "be8d77e865ea74567b1a3e56034cdf8748af8212665544df77803c81c0d068b4";
+        assertNotEquals(directOnly, service.fingerprint(null).getHash());
+    }
+
+    @Test
     void ignoresJsonWhitespaceObjectOrderAndRuleCollectionOrder() {
         Validator first = validator(rule(2L, true, "{ \"kind\": \"field\", \"paths\": [\"dc:title\"] }"),
                 rule(1L, false, "{\"options\": {\"b\":2,\"a\":1},\"kind\":\"content\"}"));

@@ -29,6 +29,7 @@ import org.apache.logging.log4j.Logger;
 import org.lareferencia.core.domain.IOAIRecord;
 import org.lareferencia.core.metadata.SnapshotMetadata;
 import org.lareferencia.core.metadata.OAIRecordMetadata;
+import org.lareferencia.core.metadata.XOAIXPATHHelper;
 import org.lareferencia.core.worker.validation.AbstractTransformerRule;
 import org.lareferencia.core.worker.validation.Translation;
 import org.lareferencia.core.worker.validation.ValidatorRuleMeta;
@@ -196,7 +197,7 @@ public class FieldContentTranslateRule extends AbstractTransformerRule {
         if (includeQualifiers && base.lastIndexOf('.') > base.indexOf('.')) {
             base = base.substring(0, base.lastIndexOf('.'));
         }
-        Set<Node> destinationNodes = new HashSet<>(metadata.getFieldNodes(base));
+        Set<Node> destinationNodes = new HashSet<>(metadata.getFieldNodes(XOAIXPATHHelper.destinationSelector(base)));
         if (includeQualifiers) destinationNodes.addAll(metadata.getFieldNodes(base + ".*"));
         for (Node node : destinationNodes) {
             String value = MedatadaDOMHelper.fieldText(node);
