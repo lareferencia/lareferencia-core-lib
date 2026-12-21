@@ -26,6 +26,7 @@ import org.lareferencia.core.domain.Network;
 import org.lareferencia.core.repository.jpa.NetworkRepository;
 import org.lareferencia.core.worker.IWorker;
 import org.lareferencia.core.worker.indexing.SolrIndexProfiles;
+import org.lareferencia.core.worker.management.NetworkCleanWorker;
 import org.lareferencia.core.worker.NetworkRunningContext;
 import org.springframework.context.ApplicationContext;
 
@@ -160,7 +161,16 @@ public class LegacyNetworkActionExecutor implements INetworkActionExecutor {
         for (NetworkAction action : getAvailableActions()) {
             if (actionCatalog.isEffectivelyEnabled(getEngineType(), action.getName())
                     && networkActionConfiguration.canSchedule(network, getEngineType(), action)) {
-                workers.addAll(prepareAction(action, action.isIncremental(), network));
+                var prepared = prepareAction(action, action.isIncremental(), network);
+                // Saved worker settings can turn routine cleanup into source deletion.
+                // Skip the entire action so a multi-step operation never runs partially.
+                if (prepared.stream().anyMatch(worker ->
+                        worker instanceof NetworkCleanWorker cleaner && cleaner.isDeleteEntireNetwork())) {
+                    logger.warn("Skipping automatic action {} for source {} because deleteEntireNetwork=true. "
+                            + "Source deletion requires a manual request.", action.getName(), network.getAcronym());
+                    continue;
+                }
+                workers.addAll(prepared);
             }
         }
         return workers;

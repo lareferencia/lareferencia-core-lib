@@ -6,6 +6,7 @@ import org.lareferencia.core.domain.Network;
 import org.lareferencia.core.repository.jpa.NetworkRepository;
 import org.lareferencia.core.worker.BaseWorker;
 import org.lareferencia.core.worker.NetworkRunningContext;
+import org.lareferencia.core.worker.management.NetworkCleanWorker;
 import org.springframework.context.ApplicationContext;
 
 import java.util.List;
@@ -18,15 +19,18 @@ class LegacyNetworkActionExecutorTest {
     private TaskManager tasks;
     private ApplicationContext context;
     private LegacyNetworkActionExecutor executor;
+    private ApplicationActionCatalogService catalogue;
+    private NetworkActionConfigurationService configuration;
+    private WorkerConfigurationApplier applier;
     private NetworkAction action;
     private Network network;
 
     @BeforeEach void setUp() {
         tasks = mock(TaskManager.class);
         context = mock(ApplicationContext.class);
-        ApplicationActionCatalogService catalogue = mock(ApplicationActionCatalogService.class);
-        NetworkActionConfigurationService configuration = mock(NetworkActionConfigurationService.class);
-        WorkerConfigurationApplier applier = mock(WorkerConfigurationApplier.class);
+        catalogue = mock(ApplicationActionCatalogService.class);
+        configuration = mock(NetworkActionConfigurationService.class);
+        applier = mock(WorkerConfigurationApplier.class);
         executor = new LegacyNetworkActionExecutor(tasks, context, mock(NetworkRepository.class), catalogue, configuration, applier);
         action = new NetworkAction();
         action.setName("EXAMPLE");
@@ -35,6 +39,38 @@ class LegacyNetworkActionExecutorTest {
         network = new Network();
         org.springframework.test.util.ReflectionTestUtils.setField(network, "id", 1L);
         network.setAcronym("TEST");
+    }
+
+    @Test void automaticPlanSkipsOnlyTheActionWhoseSettingsEnableSourceDeletion() {
+        var next = new NetworkAction();
+        next.setName("NEXT");
+        next.setWorkers(List.of("third"));
+        executor.setActions(List.of(action, next));
+        when(catalogue.order(eq("legacy"), anyList())).thenAnswer(call -> call.getArgument(1));
+        when(catalogue.isEffectivelyEnabled(eq("legacy"), anyString())).thenReturn(true);
+        when(configuration.canSchedule(eq(network), eq("legacy"), any())).thenReturn(true);
+        var first = new Worker();
+        var cleaner = new NetworkCleanWorker();
+        var third = new Worker();
+        when(context.getBean("first")).thenReturn(first);
+        when(context.getBean("second")).thenReturn(cleaner);
+        when(context.getBean("third")).thenReturn(third);
+        doAnswer(call -> {
+            cleaner.setDeleteEntireNetwork(true);
+            return null;
+        }).when(applier).apply(eq(cleaner), eq("legacy"), any(WorkerStep.class));
+        when(tasks.submitWorkers(anyList())).thenReturn(new TaskSubmission("plan", true, List.of("1"),
+                List.of(TaskManager.WorkerLaunchResult.RUNNING), null));
+
+        executor.submitAllActions(network);
+        verify(tasks).submitWorkers(List.of(third));
+        assertTrue(cleaner.isDeleteEntireNetwork());
+
+        // A fresh worker with ordinary settings remains eligible for automatic cleanup.
+        var routine = new NetworkCleanWorker();
+        when(context.getBean("second")).thenReturn(routine);
+        executor.submitAllActions(network);
+        verify(tasks).submitWorkers(List.of(first, routine, third));
     }
 
     @Test void preparesEveryStepBeforePublishingTheWholePlan() {

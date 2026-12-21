@@ -23,11 +23,15 @@ package org.lareferencia.core.task;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
+import org.lareferencia.core.flowable.WorkflowService;
+import org.lareferencia.core.flowable.dto.WorkflowDefinitionInfo;
+import org.lareferencia.core.repository.jpa.NetworkRepository;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 @DisplayName("NetworkAction Tests")
 class NetworkActionTest {
@@ -50,6 +54,64 @@ class NetworkActionTest {
         assertFalse(action.isIncremental());
         assertFalse(action.getRunOnSchedule());
         assertFalse(action.getAllwaysRunOnSchedule());
+    }
+
+    @Test
+    void historicalRemovalsStayManualEvenIfXmlRequestsScheduling() {
+        action.setRunOnSchedule(true);
+        action.setAllwaysRunOnSchedule(true);
+        for (String key : List.of("FRONTEND_DELETE_ACTION", "THESIS_DELETE_ACTION", "SEMANTIC_DELETE_ACTION",
+                "SEMANTIC_DB_DELETE_ACTION", "XOAI_DELETE_ACTION", "RCAAP_DELETE_ACTION", "NETWORK_UNINDEX_ACTION",
+                "NETWORK_DELETE_ACTION", "networkDelete")) {
+            action.setName(key);
+            assertTrue(action.isManualOnly(), key);
+        }
+        action.setName("NETWORK_CLEAN_ACTION");
+        assertFalse(action.isManualOnly());
+    }
+
+    @Test
+    void flowableExposesSourceDeletionAsManualAndKeepsProcessingSchedulable() {
+        var workflows = mock(WorkflowService.class);
+        when(workflows.getAvailableWorkflows()).thenReturn(List.of(
+                WorkflowDefinitionInfo.builder().workflowKey("networkDelete").build(),
+                WorkflowDefinitionInfo.builder().workflowKey("networkProcessing").build()));
+        var catalog = mock(ApplicationActionCatalogService.class);
+        when(catalog.order(eq("flowable"), anyList())).thenAnswer(call -> call.getArgument(1));
+        var executor = new FlowableNetworkActionExecutor(workflows, mock(NetworkRepository.class),
+                catalog, mock(NetworkActionConfigurationService.class));
+
+        var actions = executor.getAvailableActions();
+        assertTrue(actions.get(0).isManualOnly());
+        assertFalse(actions.get(0).getRunOnSchedule());
+        assertTrue(actions.get(1).getRunOnSchedule());
+    }
+
+    @Test
+    void sourceDeletionWorkersRequireManualExecutionEvenUnderCustomActionNames() {
+        for (String worker : List.of("networkDeleteWorker", "networkDeleteWorker2")) {
+            action.setWorkers(List.of(worker));
+            assertTrue(action.isManualOnly(), worker);
+        }
+        action.setWorkers(List.of("networkCleanWorker"));
+        assertFalse(action.isManualOnly());
+    }
+
+    @Test
+    void legacyCompositeActionsCannotScheduleAnUnindexWorker() {
+        action.setWorkers(List.of("networkUnindexWorker", "networkCleanWorker2", "networkDeleteWorker2"));
+        assertTrue(action.isManualOnly());
+    }
+
+    @Test
+    void unindexStepProtectsTheWholeActionEvenWithACustomName() {
+        var profile = new WorkerConfigurationDescriptor();
+        profile.setBeanName("frontendIndexerWorker");
+        var index = new WorkerStep(profile, "INDEX");
+        action.setSteps(List.of(index));
+        assertFalse(action.isManualOnly());
+        action.setSteps(List.of(index, new WorkerStep(profile, "UNINDEX")));
+        assertTrue(action.isManualOnly());
     }
 
     @Test

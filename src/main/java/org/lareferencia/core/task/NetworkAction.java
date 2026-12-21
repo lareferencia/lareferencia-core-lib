@@ -22,6 +22,7 @@ package org.lareferencia.core.task;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -33,6 +34,16 @@ import lombok.Setter;
  * Represents an action to be executed on a network.
  */
 public class NetworkAction {
+
+	// Legacy XML uses action and worker names. Flowable exposes the BPMN process key.
+	private static final Set<String> MANUAL_REMOVALS = Set.of(
+			"FRONTEND_DELETE_ACTION", "THESIS_DELETE_ACTION", "SEMANTIC_DELETE_ACTION",
+			"SEMANTIC_DB_DELETE_ACTION", "XOAI_DELETE_ACTION", "RCAAP_DELETE_ACTION",
+			"NETWORK_UNINDEX_ACTION", "NETWORK_DELETE_ACTION", "networkDelete");
+	private static final Set<String> REMOVAL_WORKERS = Set.of(
+			"frontendDeleteWorker", "thesisDeleteWorker", "semanticDeleteWorker", "semanticDbDeleteWorker",
+			"xoaiDeleteWorker", "rcaapXoaiDeleteWorker", "rcaapDeleteWorker", "networkUnindexWorker",
+			"xoaiDeleteWorker2", "rcaapDeleteWorker2", "networkDeleteWorker", "networkDeleteWorker2");
 
 	/**
 	 * Constructs a new network action with empty workers and properties lists.
@@ -133,9 +144,17 @@ public class NetworkAction {
 	@JsonIgnore @Getter @Setter
 	ProfileAction profileAction;
 
-	/** Explicit prohibition, independent of legacy scheduling defaults. */
-	@JsonIgnore @Getter @Setter
+	@JsonIgnore @Setter
 	boolean manualOnly;
+
+	/** Standalone removal requires an explicit request. An INDEX rebuild may still replace documents. */
+	@JsonIgnore
+	public boolean isManualOnly() {
+		return manualOnly || (name != null && MANUAL_REMOVALS.contains(name))
+				|| workers.stream().anyMatch(REMOVAL_WORKERS::contains)
+				|| steps.stream().anyMatch(step -> "UNINDEX".equals(step.operation())
+						|| REMOVAL_WORKERS.contains(step.beanName()));
+	}
 
 	@JsonIgnore @Getter @Setter
 	JsonNode uiSchema;

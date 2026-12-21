@@ -291,8 +291,9 @@ public class ApplicationActionCatalogService {
         node.put("description", action.getDescription());
         node.put("incremental", action.isIncremental());
         if (action.getProfileAction() != null) node.set("profileAction", objectMapper.valueToTree(action.getProfileAction()));
-        if (action.isManualOnly()) node.put("manualOnly", true);
-        node.put("schedulable", Boolean.TRUE.equals(action.getRunOnSchedule()));
+        boolean manualOnly = action.isManualOnly();
+        if (manualOnly) node.put("manualOnly", true);
+        node.put("schedulable", !manualOnly && Boolean.TRUE.equals(action.getRunOnSchedule()));
         if (action.getVersion() != null) node.put("version", action.getVersion());
         if (action.getProcessKey() != null) node.put("processKey", action.getProcessKey());
         ArrayNode workers = node.putArray("workers");
