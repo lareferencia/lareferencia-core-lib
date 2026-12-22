@@ -3,6 +3,7 @@ package org.lareferencia.core.worker.indexing;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Function;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.solr.client.solrj.impl.HttpSolrClient;
@@ -24,6 +25,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import lombok.Getter;
+import lombok.Setter;
+
 /** Records one terminal result even when a batch stops before postRun(). */
 public abstract class BaseIndexerWorker extends BaseBatchWorker<ValidationRecord, NetworkRunningContext>
         implements BeanNameAware {
@@ -37,6 +41,26 @@ public abstract class BaseIndexerWorker extends BaseBatchWorker<ValidationRecord
     private Long indexingSnapshotId;
     private long indexingGeneration;
     private boolean committed;
+
+    // Name-only XML still sets these flags directly. Explicit steps own the operation.
+    @Getter @Setter protected boolean executeDeletion;
+    @Getter @Setter protected boolean executeIndexing;
+
+    protected final void configureOperation(String operation, String target,
+            Function<String, Map<String, String>> valuesByBean) {
+        switch (operation) {
+            case "INDEX" -> {
+                executeIndexing = true;
+                executeDeletion = true; // Full rebuilds replace the previous documents.
+            }
+            case "UNINDEX" -> {
+                executeIndexing = false;
+                executeDeletion = true;
+                resolveIndexerUrls(target, valuesByBean.apply("solrUrl"));
+            }
+            default -> throw new IllegalArgumentException("Unknown indexing operation: " + operation);
+        }
+    }
 
     @Override
     public final void setBeanName(String name) { indexerKey = name; }

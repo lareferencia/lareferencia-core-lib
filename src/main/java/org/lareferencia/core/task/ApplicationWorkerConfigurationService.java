@@ -47,7 +47,7 @@ public class ApplicationWorkerConfigurationService {
             });
         });
         List<ApplicationWorkerConfiguration> existing = repository.findAllByEngineTypeOrderByWorkerKeyAsc(engineType);
-        preserveDistinctWorkers(actions, descriptors, legacyValues, existing);
+        preserveDistinctWorkers(engineType, actions, descriptors, legacyValues, existing);
         existing.forEach(row -> row.setAvailable(false)); repository.saveAll(existing);
         OffsetDateTime now = OffsetDateTime.now();
         descriptors.forEach((key, descriptor) -> {
@@ -78,7 +78,7 @@ public class ApplicationWorkerConfigurationService {
      * Do not silently redirect an existing operation to a different target. Once the operator
      * aligns both configurations, normal reconciliation archives the old row permanently.
      */
-    private void preserveDistinctWorkers(List<NetworkAction> actions,
+    private void preserveDistinctWorkers(String engineType, List<NetworkAction> actions,
             Map<String, WorkerConfigurationDescriptor> descriptors, Map<String, JsonNode> migrated,
             List<ApplicationWorkerConfiguration> existing) {
         Map<String, JsonNode> saved = new LinkedHashMap<>(migrated);
@@ -86,7 +86,9 @@ public class ApplicationWorkerConfigurationService {
             if (row.isAvailable()) saved.put(row.getWorkerKey(), row.getConfiguration());
         });
         for (NetworkAction action : actions) {
-            for (WorkerStep step : action.getSteps()) {
+            var steps = action.getSteps();
+            for (int position = 0; position < steps.size(); position++) {
+                WorkerStep step = steps.get(position);
                 String legacy = step.legacyBeanName();
                 if (legacy == null || !saved.containsKey(legacy)) continue;
                 var previous = introspector.describe(legacy, legacy, null);
@@ -99,6 +101,7 @@ public class ApplicationWorkerConfigurationService {
                         .toList();
                 if (!differences.isEmpty()) {
                     descriptors.putIfAbsent(legacy, previous);
+                    validator.showLegacyWorker(engineType, action.getName(), position, legacy);
                     log.warn("Keeping {} for {}. Align {} with {} and refresh the action catalogue to merge.",
                             legacy, action.getName(), differences, step.configurationKey());
                 }

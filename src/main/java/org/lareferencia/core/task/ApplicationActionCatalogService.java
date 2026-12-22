@@ -133,6 +133,15 @@ public class ApplicationActionCatalogService {
         return repository.findAllByEngineTypeOrderByExecutionOrderAscActionKeyAsc(engineType);
     }
 
+    /** Keep Admin and the API aligned with the legacy step selected by the executor. */
+    void showLegacyWorker(String engineType, String actionKey, int position, String beanName) {
+        var action = require(engineType, actionKey);
+        ObjectNode definition = action.getDefinition().deepCopy();
+        definition.withArray("workers").set(position, beanName);
+        definition.withArray("workerKeys").set(position, beanName);
+        action.setDefinition(definition);
+    }
+
     /** One-time-compatible cleanup after worker values have been copied to their global rows. */
     @Transactional
     public void removeWorkerConfiguration(String engineType, List<NetworkAction> actions) {

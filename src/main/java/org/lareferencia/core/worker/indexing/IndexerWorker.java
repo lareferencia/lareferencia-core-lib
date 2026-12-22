@@ -111,14 +111,6 @@ public class IndexerWorker extends BaseIndexerWorker implements OperationAwareWo
 
 	@Getter
 	@Setter
-	private boolean executeDeletion = false;
-
-	@Getter
-	@Setter
-	private boolean executeIndexing = false;
-
-	@Getter
-	@Setter
 	private boolean indexDeletedRecords = false;
 
 	@Getter
@@ -168,18 +160,7 @@ public class IndexerWorker extends BaseIndexerWorker implements OperationAwareWo
 
 	@Override
 	public void selectOperation(String operation, Function<String, Map<String, String>> valuesByBean) {
-		switch (operation) {
-			case "INDEX" -> {
-				executeIndexing = true;
-				executeDeletion = true; // Full rebuilds replace the previous documents.
-			}
-			case "UNINDEX" -> {
-				executeIndexing = false;
-				executeDeletion = true;
-				resolveIndexerUrls(solrUrl, valuesByBean.apply("solrUrl"));
-			}
-			default -> throw new IllegalArgumentException("Unknown indexing operation: " + operation);
-		}
+		configureOperation(operation, solrUrl, valuesByBean);
 	}
 
 	/** Rebuilds the Solr client when the installation-level worker configuration changes. */
