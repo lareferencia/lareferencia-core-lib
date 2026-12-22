@@ -7,6 +7,7 @@ import org.lareferencia.core.repository.jpa.NetworkRepository;
 import org.lareferencia.core.worker.BaseWorker;
 import org.lareferencia.core.worker.IWorker;
 import org.lareferencia.core.worker.NetworkRunningContext;
+import org.lareferencia.core.worker.management.MetadataOrphanCleanupWorker;
 import org.lareferencia.core.worker.management.NetworkCleanWorker;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationContext;
@@ -107,6 +108,23 @@ class LegacyNetworkActionExecutorTest {
         when(context.getBean("second")).thenReturn(routine);
         executor.submitAllActions(network);
         verify(tasks).submitWorkers(List.of(first, routine, third));
+    }
+
+    @Test void orphanCleanupUnderCustomBeanNamesRunsOnlyOnAnExplicitRequest() {
+        var first = new Worker();
+        var cleanup = new MetadataOrphanCleanupWorker();
+        when(context.getBean("first")).thenReturn(first);
+        when(context.getBean("second")).thenReturn(cleanup);
+        when(catalogue.order(eq("legacy"), anyList())).thenAnswer(call -> call.getArgument(1));
+        when(catalogue.isEffectivelyEnabled("legacy", "EXAMPLE")).thenReturn(true);
+        when(configuration.canSchedule(network, "legacy", action)).thenReturn(true);
+        when(tasks.submitWorkers(anyList())).thenReturn(new TaskSubmission("plan", true, List.of(),
+                List.of(), null));
+
+        executor.submitAllActions(network);
+        verify(tasks).submitWorkers(List.of());
+        executor.submitAction("EXAMPLE", false, network);
+        verify(tasks).submitWorkers(List.of(first, cleanup));
     }
 
     @Test void preparesEveryStepBeforePublishingTheWholePlan() {

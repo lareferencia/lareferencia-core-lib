@@ -25,13 +25,14 @@ public class NetworkActionConfigurationService {
         this.repository = repository; this.catalog = catalog; this.mapper = mapper;
     }
 
+    /** Seed missing policies only. An omitted option in a saved policy inherits the global value. */
     @Transactional
     public void ensureDefaults(Network network, String engineType, List<NetworkAction> actions) {
         for (NetworkAction action : actions) {
             ApplicationAction application = catalog.require(engineType, action.getName());
             var existing = repository.findByNetworkIdAndApplicationActionId(network.getId(), application.getId());
             if (existing.isEmpty()) {
-                reconcile(network, engineType, List.of(action));
+                repository.save(initialPolicy(network, application, action));
             } else if (existing.get().getConfiguration() == null || existing.get().getConfiguration().isNull()) {
                 // An empty object inherits installation defaults; preserve existing policies and audit data.
                 existing.get().setConfiguration(mapper.createObjectNode());
@@ -40,29 +41,25 @@ public class NetworkActionConfigurationService {
         }
     }
 
+    /** Keep existing Core Lib callers on the same initialization path as Harvester startup. */
     @Transactional
     public void reconcile(Network network, String engineType, List<NetworkAction> actions) {
-        for (NetworkAction action : actions) {
-            ApplicationAction application = catalog.require(engineType, action.getName());
-            NetworkActionConfiguration row = repository.findByNetworkIdAndApplicationActionId(network.getId(), application.getId())
-                    .orElseGet(NetworkActionConfiguration::new);
-            boolean isNew = row.getId() == null;
-            row.setNetwork(network); row.setApplicationAction(application);
-            if (isNew) {
-                row.setEnabled(true); // manual execution was available for every configured legacy action
-                row.setScheduleEnabled(legacyScheduleEnabled(network, action));
-                row.setConfiguration(mapper.createObjectNode());
-            }
-            ObjectNode configuration = row.getConfiguration() != null && row.getConfiguration().isObject()
-                    ? (ObjectNode) row.getConfiguration().deepCopy() : mapper.createObjectNode();
-            action.getConfigurationProperties().forEach(property -> {
-                if (!configuration.has(property.getName())) {
-                    configuration.put(property.getName(), network.getBooleanPropertyValue(property.getName()));
-                }
-            });
-            row.setConfiguration(configuration); row.setUpdatedBy("system:legacy-migration");
-            repository.save(row);
+        ensureDefaults(network, engineType, actions);
+    }
+
+    private NetworkActionConfiguration initialPolicy(Network network, ApplicationAction application, NetworkAction action) {
+        var row = new NetworkActionConfiguration();
+        row.setNetwork(network);
+        row.setApplicationAction(application);
+        row.setEnabled(true);
+        row.setScheduleEnabled(legacyScheduleEnabled(network, action));
+        ObjectNode configuration = mapper.createObjectNode();
+        for (var property : action.getConfigurationProperties()) {
+            configuration.put(property.getName(), network.getBooleanPropertyValue(property.getName()));
         }
+        row.setConfiguration(configuration);
+        row.setUpdatedBy("system:legacy-migration");
+        return row;
     }
 
     @Transactional(readOnly = true)
@@ -83,7 +80,13 @@ public class NetworkActionConfigurationService {
 
     /** Hide obsolete schedule flags from editors and exports without rewriting stored policies. */
     public boolean effectiveScheduleEnabled(NetworkActionConfiguration row) {
-        return row.isScheduleEnabled() && !row.getApplicationAction().getDefinition().path("manualOnly").asBoolean();
+        return row.isScheduleEnabled() && !requiresManualRequest(row.getApplicationAction());
+    }
+
+    private static boolean requiresManualRequest(ApplicationAction action) {
+        // Shell may read a pre-upgrade catalogue before Harvester refreshes its definitions.
+        return NetworkAction.ORPHAN_CLEANUP.equals(action.getActionKey())
+                || action.getDefinition().path("manualOnly").asBoolean();
     }
 
     @Transactional(readOnly = true)
@@ -98,7 +101,7 @@ public class NetworkActionConfigurationService {
 
     /** Check the same catalogue policy during spreadsheet preview and when saving a source. */
     public static void validateSchedule(ApplicationAction application, boolean scheduleEnabled) {
-        if (scheduleEnabled && application.getDefinition().path("manualOnly").asBoolean()) {
+        if (scheduleEnabled && requiresManualRequest(application)) {
             throw new ApplicationActionPolicyException("ACTION_MANUAL_ONLY",
                     "This action can only run manually. Set scheduleEnabled to false.");
         }

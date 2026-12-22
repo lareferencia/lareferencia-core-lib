@@ -62,7 +62,7 @@ class NetworkActionTest {
         action.setAllwaysRunOnSchedule(true);
         for (String key : List.of("FRONTEND_DELETE_ACTION", "THESIS_DELETE_ACTION", "SEMANTIC_DELETE_ACTION",
                 "SEMANTIC_DB_DELETE_ACTION", "XOAI_DELETE_ACTION", "RCAAP_DELETE_ACTION", "NETWORK_UNINDEX_ACTION",
-                "NETWORK_DELETE_ACTION", "networkDelete")) {
+                "NETWORK_DELETE_ACTION", "networkDelete", "METADATA_ORPHAN_CLEANUP_ACTION")) {
             action.setName(key);
             assertTrue(action.isManualOnly(), key);
         }
@@ -88,8 +88,8 @@ class NetworkActionTest {
     }
 
     @Test
-    void sourceDeletionWorkersRequireManualExecutionEvenUnderCustomActionNames() {
-        for (String worker : List.of("networkDeleteWorker", "networkDeleteWorker2")) {
+    void destructiveWorkersRequireManualExecutionEvenUnderCustomActionNames() {
+        for (String worker : List.of("networkDeleteWorker", "networkDeleteWorker2", "metadataOrphanCleanupWorker")) {
             action.setWorkers(List.of(worker));
             assertTrue(action.isManualOnly(), worker);
         }
