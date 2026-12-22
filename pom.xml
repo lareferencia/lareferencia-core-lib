@@ -38,7 +38,13 @@
     </parent>
 
 	<dependencies>
-
+        <!-- Only consumers that provide spreadsheet commands need POI at runtime. -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>5.2.5</version>
+            <optional>true</optional>
+        </dependency>
 
 		<!-- Fix for ANTLR mismatch: Hibernate 6 uses 4.13.0, Solr/Lucene uses 4.11.1. Enforce 4.13.0 -->
 		<dependency>
