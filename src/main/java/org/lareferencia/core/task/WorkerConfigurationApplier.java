@@ -14,12 +14,20 @@ public class WorkerConfigurationApplier {
     public WorkerConfigurationApplier(ApplicationWorkerConfigurationService configurations) { this.configurations = configurations; }
 
     public void apply(Object worker, String engineType, NetworkAction action, String beanName) {
-        WorkerConfigurationDescriptor descriptor = action.getWorkerConfigurations().stream()
-                .filter(item -> beanName.equals(item.getBeanName())).findFirst().orElse(null);
-        String key = descriptor == null || descriptor.getKey() == null || descriptor.getKey().isBlank()
-                ? beanName : descriptor.getKey();
+        WorkerStep step = action.getSteps().stream().filter(item -> beanName.equals(item.beanName()))
+                .findFirst().orElseGet(() -> action.legacyStep(beanName));
+        apply(worker, engineType, step);
+    }
+
+    WorkerStep resolve(String engineType, WorkerStep step) {
+        return configurations.isAvailable(engineType, step.legacyBeanName())
+                ? WorkerStep.named(step.legacyBeanName()) : step;
+    }
+
+    public void apply(Object worker, String engineType, WorkerStep step) {
+        String key = step.configurationKey();
         var row = configurations.require(engineType, key);
-        if (!row.isAvailable() || !beanName.equals(row.getDefinition().path("beanName").asText())) {
+        if (!row.isAvailable() || !step.beanName().equals(row.getDefinition().path("beanName").asText())) {
             throw new ApplicationActionPolicyException("WORKER_CONFIGURATION_INVALID",
                     "Worker configuration does not match the active bean: " + key);
         }
@@ -28,6 +36,15 @@ public class WorkerConfigurationApplier {
         if (!properties.isObject() || !values.isObject()) {
             throw new ApplicationActionPolicyException("WORKER_CONFIGURATION_INVALID",
                     "Worker configuration schema or values are invalid: " + key);
+        }
+
+        // The shared prototype accepts every record. Only a saved string can opt Thesis into that
+        // behaviour. Reject the plan before submission, leaving manual removal independent.
+        if ("thesisIndexer".equals(key) && "INDEX".equals(step.operation())
+                && !values.path("filterExpression").isTextual()) {
+            throw new ApplicationActionPolicyException("THESIS_FILTER_REQUIRED",
+                    "Review and save filterExpression in the Thesis profile before indexing. "
+                    + "Use an empty string to include all valid records.");
         }
 
         BeanWrapper wrapper = new BeanWrapperImpl(worker);
@@ -45,6 +62,12 @@ public class WorkerConfigurationApplier {
                         "Worker property is not configurable: " + key + "." + name);
             }
             wrapper.setPropertyValue(name, primitive(value, type));
+        }
+        if (step.operation() != null) {
+            if (!(worker instanceof OperationAwareWorker target)) {
+                throw new IllegalArgumentException("Worker does not support operations: " + step.beanName());
+            }
+            target.selectOperation(step, property -> configurations.valuesByBean(engineType, property));
         }
     }
 

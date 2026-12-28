@@ -251,7 +251,7 @@ public class FlowableNetworkActionExecutor implements INetworkActionExecutor {
             action.setName(workflowInfo.getWorkflowKey());
             action.setDescription(
                     workflowInfo.getName() != null ? workflowInfo.getName() : workflowInfo.getWorkflowKey());
-            action.setRunOnSchedule(true);
+            action.setRunOnSchedule(!action.isManualOnly());
             action.setIncremental(false);
             action.setVersion(Integer.toString(workflowInfo.getVersion()));
             action.setProcessKey(workflowInfo.getWorkflowKey());

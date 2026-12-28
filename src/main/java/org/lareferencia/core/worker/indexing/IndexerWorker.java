@@ -27,6 +27,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -47,7 +49,10 @@ import org.lareferencia.core.metadata.MDTransformerParameterSetter;
 import org.lareferencia.core.metadata.OAIRecordMetadata;
 import org.lareferencia.core.metadata.OAIRecordMetadataParseException;
 import org.lareferencia.core.metadata.SnapshotMetadata;
+import org.lareferencia.core.task.OperationAwareWorker;
+import org.lareferencia.core.task.WorkerStep;
 import org.lareferencia.core.util.date.DateHelper;
+import org.lareferencia.core.worker.validation.validator.FieldExpressionEvaluator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.context.annotation.Scope;
@@ -66,7 +71,7 @@ import lombok.Setter;
  */
 @Component("indexerWorkerFlowable")
 @Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
-public class IndexerWorker extends BaseIndexerWorker {
+public class IndexerWorker extends BaseIndexerWorker implements OperationAwareWorker {
 
 	@Autowired
 	private IMetadataStore metadataStore;
@@ -106,14 +111,6 @@ public class IndexerWorker extends BaseIndexerWorker {
 
 	@Getter
 	@Setter
-	private boolean executeDeletion = false;
-
-	@Getter
-	@Setter
-	private boolean executeIndexing = false;
-
-	@Getter
-	@Setter
 	private boolean indexDeletedRecords = false;
 
 	@Getter
@@ -123,6 +120,17 @@ public class IndexerWorker extends BaseIndexerWorker {
 	@Getter
 	@Setter
 	private Map<String, List<String>> contentFiltersByFieldName = null;
+
+	@Getter
+	private String filterExpression = "";
+	private Predicate<OAIRecordMetadata> filter = metadata -> true;
+
+	/** Only expose this setting on profiles that declare it, never on unrelated OAI workers. */
+	@java.beans.Transient
+	public void setFilterExpression(String expression) {
+		filterExpression = expression == null ? "" : expression.strip();
+		filter = filterExpression.isEmpty() ? metadata -> true : FieldExpressionEvaluator.compileFilter(filterExpression);
+	}
 
 	private StringBuffer stringBuffer;
 	private final Set<String> withdrawnHandles = new LinkedHashSet<>();
@@ -137,6 +145,22 @@ public class IndexerWorker extends BaseIndexerWorker {
 	public IndexerWorker(String solrURL) {
 		super();
 		setSolrUrl(solrURL);
+	}
+
+	@Override
+	public void selectOperation(WorkerStep step, Function<String, Map<String, String>> valuesByProfile) {
+		String key = step.configuration().resultKey();
+		if (!key.equals(step.beanName())) {
+			// Check the effective URL again for installations upgraded with overlapping defaults.
+			SolrIndexProfile.requireSeparateCollection(key, solrUrl, valuesByProfile.apply("solrUrl"));
+		}
+		useIndexProfile(key);
+		selectOperation(step.operation(), valuesByProfile);
+	}
+
+	@Override
+	public void selectOperation(String operation, Function<String, Map<String, String>> valuesByBean) {
+		configureOperation(operation, solrUrl, valuesByBean);
 	}
 
 	/** Rebuilds the Solr client when the installation-level worker configuration changes. */
@@ -238,35 +262,10 @@ public class IndexerWorker extends BaseIndexerWorker {
 			OAIRecordMetadata metadata = new OAIRecordMetadata(record.getIdentifier(),
 					metadataStore.getMetadata(snapshotMetadata, record.getPublishedMetadataHash()));
 
-			// this filters the records by content, using the contentFiltersByFieldName map
-			if (contentFiltersByFieldName != null) {
-
-				logger.debug("Evaluating record content: " + record.getIdentifierHash());
-
-				boolean allowIndexing = true;
-
-				for (String fieldName : contentFiltersByFieldName.keySet()) {
-
-					boolean isFieldValid = false;
-
-					List<String> validValues = contentFiltersByFieldName.get(fieldName);
-
-					for (String occr : metadata.getFieldOcurrences(fieldName)) {
-						isFieldValid |= validValues.contains(occr);
-					}
-
-					allowIndexing &= isFieldValid;
-
-					logger.debug("fieldName: " + isFieldValid);
-
-				}
-
-				if (!allowIndexing) {
-					if (useIncrementalDelta) removeIndexedRecord(record);
-					return;
-				}
-
-			} // end of content filtering
+			if (!matchesFilters(metadata)) {
+				if (useIncrementalDelta) removeIndexedRecord(record);
+				return;
+			}
 
 			metadataTransformer.setParameter("fingerprint", fingerprint(record));
 
@@ -303,6 +302,14 @@ public class IndexerWorker extends BaseIndexerWorker {
 					+ " error: :: " + e.getMessage());
 		}
 
+	}
+
+	/** Legacy XML filters require one matching occurrence per field, in addition to the expression. */
+	boolean matchesFilters(OAIRecordMetadata metadata) {
+		if (!filter.test(metadata)) return false;
+		if (contentFiltersByFieldName == null) return true;
+		return contentFiltersByFieldName.entrySet().stream().allMatch(entry ->
+				metadata.getFieldOcurrences(entry.getKey()).stream().anyMatch(entry.getValue()::contains));
 	}
 
 	/** Called after selecting the snapshot and before any Solr updates or deletions. */

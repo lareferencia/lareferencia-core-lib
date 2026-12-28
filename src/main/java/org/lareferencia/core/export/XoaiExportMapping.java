@@ -174,10 +174,57 @@ public final class XoaiExportMapping {
         return unique;
     }
 
-    private static ObjectNode withContext(ObjectNode result, Node element, JsonNode rule) {
+    private static final Set<String> LANGUAGE_CODES = languageCodes();
+    private static final Set<String> COUNTRIES = Set.of(Locale.getISOCountries());
+
+    private static Set<String> languageCodes() {
+        Set<String> codes = new HashSet<>();
+        for (String code : Locale.getISOLanguages()) {
+            codes.add(code);
+            codes.add(Locale.forLanguageTag(code).getISO3Language());
+        }
+        return Set.copyOf(codes);
+    }
+
+    // A flat DC record can use the third segment for a qualifier, even a short one.
+    private static boolean recognizableLanguage(String segment) {
+        String[] parts = segment.toLowerCase(Locale.ROOT).split("[-_]", -1);
+        if (!LANGUAGE_CODES.contains(parts[0])) return false;
+        if (parts.length == 1) return !Set.of("id", "iso", "uri", "doi").contains(parts[0]);
+        return parts.length == 2 && COUNTRIES.contains(parts[1].toUpperCase(Locale.ROOT));
+    }
+
+    private static boolean hasLanguageField(Node element) {
+        for (Node child = element.getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (child instanceof Element field && "field".equals(field.getLocalName())
+                    && "language".equals(field.getAttribute("name"))) return true;
+        }
+        return false;
+    }
+
+    private static ObjectNode projectGroup(Node group, Node element, JsonNode rule) throws Exception {
         List<String> path = new ArrayList<>();
         for (Node node = element; node instanceof Element e && "element".equals(e.getLocalName()); node = node.getParentNode())
             path.add(0, e.getAttribute("name"));
+
+        // DSpace nests values under dc.element[.qualifier].language. Older records
+        // supply a sibling language field instead. Keep the physical path for provenance.
+        int end = path.size();
+        if ((end == 3 || end == 4) && "dc".equals(path.get(0)) && !hasLanguageField(element)) {
+            String language = path.get(end - 1);
+            if (end == 4 || recognizableLanguage(language) || "*".equals(language)) {
+                end--;
+                if (!Set.of("none", "*", "").contains(language)) {
+                    // Occurrences are already detached. Never modify the source document.
+                    if (group == element) group = element.cloneNode(true);
+                    Element field = group.getOwnerDocument().createElementNS(element.getNamespaceURI(), "field");
+                    field.setAttribute("name", "language");
+                    field.setTextContent(language);
+                    group.appendChild(field);
+                }
+            }
+        }
+        ObjectNode result = fields(group, rule.get("fields"));
         for (JsonNode key : rule.path("includeContext")) {
             switch (key.asText()) {
                 case "schema":
@@ -185,8 +232,8 @@ public final class XoaiExportMapping {
                     break;
                 case "path": result.put("path", String.join(".", path)); break;
                 case "qualifier":
-                    if (path.size() > 2) {
-                        String qualifier = String.join(".", path.subList(2, path.size()));
+                    if (end > 2) {
+                        String qualifier = String.join(".", path.subList(2, end));
                         if (!qualifier.equals("none")) result.put("qualifier", qualifier);
                     }
                     break;
@@ -229,15 +276,17 @@ public final class XoaiExportMapping {
                     : Set.of();
             ArrayNode values = JSON.createArrayNode();
             Set<JsonNode> seen = new HashSet<>();
+            String occurrenceStart = rule.path("occurrenceStart").textValue();
+            boolean valueOnly = "value".equals(occurrenceStart) && selectsOnlyValue(rule.get("fields"));
             for (Node node : nodes) {
                 if (excluded.contains(node)) continue;
                 JsonNode value;
                 if (grouped && rule.has("occurrenceStart")) {
-                    for (Node occurrence : occurrences(node, rule.path("occurrenceStart").asText()))
-                        values.add(withContext(fields(occurrence, rule.get("fields")), node, rule));
+                    for (Node occurrence : occurrences(node, occurrenceStart, valueOnly))
+                        values.add(projectGroup(occurrence, node, rule));
                     continue;
                 }
-                if (grouped) value = withContext(fields(node, rule.get("fields")), node, rule);
+                if (grouped) value = projectGroup(node, node, rule);
                 else {
                     String text = node.getTextContent();
                     if (rule.path("normalize").isArray() && rule.get("normalize").size() > 0) text = text.trim();
@@ -274,8 +323,19 @@ public final class XoaiExportMapping {
         return false;
     }
 
+    private static boolean selectsOnlyValue(JsonNode fields) {
+        for (JsonNode field : fields) {
+            JsonNode selector = field.get("select");
+            Iterable<JsonNode> paths = selector.isArray() ? selector : List.of(selector);
+            for (JsonNode path : paths) {
+                if (!":value".equals(path.textValue())) return false;
+            }
+        }
+        return true;
+    }
+
     /** Start fields delimit groups. Leading authority metadata belongs to the first value, if present. */
-    private static List<Node> occurrences(Node element, String start) {
+    private static List<Node> occurrences(Node element, String start, boolean valueOnly) {
         List<Node> groups = new ArrayList<>();
         Node current = null;
         for (Node child = element.getFirstChild(); child != null; child = child.getNextSibling()) {
@@ -285,6 +345,8 @@ public final class XoaiExportMapping {
                 if (current == null || !groups.isEmpty()) current = element.cloneNode(false);
                 groups.add(current);
             } else if (groups.isEmpty()) {
+                // A leading language cannot affect a projection that only reads value.
+                if (valueOnly && "language".equals(fieldName)) continue;
                 if (!"value".equals(start) || !Set.of("authority", "confidence").contains(fieldName))
                     throw new IllegalArgumentException("Ambiguous occurrence: field " + fieldName + " precedes " + start);
                 if (current == null) current = element.cloneNode(false);

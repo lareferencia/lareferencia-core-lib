@@ -22,6 +22,7 @@ package org.lareferencia.core.task;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -34,6 +35,19 @@ import lombok.Setter;
  */
 public class NetworkAction {
 
+	static final String ORPHAN_CLEANUP = "METADATA_ORPHAN_CLEANUP_ACTION";
+
+	// Legacy XML uses action and worker names. Flowable exposes the BPMN process key.
+	private static final Set<String> MANUAL_REMOVALS = Set.of(
+			"FRONTEND_DELETE_ACTION", "THESIS_DELETE_ACTION", "SEMANTIC_DELETE_ACTION",
+			"SEMANTIC_DB_DELETE_ACTION", "XOAI_DELETE_ACTION", "RCAAP_DELETE_ACTION",
+			"NETWORK_UNINDEX_ACTION", "NETWORK_DELETE_ACTION", "networkDelete", ORPHAN_CLEANUP);
+	private static final Set<String> REMOVAL_WORKERS = Set.of(
+			"frontendDeleteWorker", "thesisDeleteWorker", "semanticDeleteWorker", "semanticDbDeleteWorker",
+			"xoaiDeleteWorker", "rcaapXoaiDeleteWorker", "rcaapDeleteWorker", "networkUnindexWorker",
+			"xoaiDeleteWorker2", "rcaapDeleteWorker2", "networkDeleteWorker", "networkDeleteWorker2",
+			"metadataOrphanCleanupWorker");
+
 	/**
 	 * Constructs a new network action with empty workers and properties lists.
 	 */
@@ -45,9 +59,28 @@ public class NetworkAction {
 	/**
 	 * List of worker names to be executed as part of this action.
 	 */
-	@Getter
 	@Setter
 	List<String> workers;
+
+	@JsonIgnore @Setter
+	private List<WorkerStep> steps = List.of();
+
+	/** Keep the original worker name list for clients and name-only XML definitions. */
+	public List<String> getWorkers() {
+		return steps.isEmpty() ? workers : steps.stream().map(WorkerStep::beanName).toList();
+	}
+
+	@JsonIgnore
+	public List<WorkerStep> getSteps() {
+		if (steps.isEmpty()) return workers.stream().map(this::legacyStep).toList();
+		if (!workers.isEmpty()) throw new IllegalStateException("Declare either workers or steps for " + name);
+		return steps;
+	}
+
+	WorkerStep legacyStep(String beanName) {
+		return workerConfigurations.stream().filter(item -> beanName.equals(item.getBeanName()))
+				.findFirst().map(item -> new WorkerStep(item, null)).orElseGet(() -> WorkerStep.named(beanName));
+	}
 
 	/**
 	 * Flag indicating whether this action runs in incremental mode.
@@ -107,6 +140,24 @@ public class NetworkAction {
 	/** Optional v5 catalog metadata; hidden from the legacy action DTO. */
 	@JsonIgnore @Getter @Setter
 	JsonNode configurationSchema;
+
+	/** Clients can translate the operation without parsing the human-readable description. */
+	public record ProfileAction(String operation, String name) { }
+
+	@JsonIgnore @Getter @Setter
+	ProfileAction profileAction;
+
+	@JsonIgnore @Setter
+	boolean manualOnly;
+
+	/** Standalone removal requires an explicit request. An INDEX rebuild may still replace documents. */
+	@JsonIgnore
+	public boolean isManualOnly() {
+		return manualOnly || (name != null && MANUAL_REMOVALS.contains(name))
+				|| workers.stream().anyMatch(REMOVAL_WORKERS::contains)
+				|| steps.stream().anyMatch(step -> "UNINDEX".equals(step.operation())
+						|| REMOVAL_WORKERS.contains(step.beanName()));
+	}
 
 	@JsonIgnore @Getter @Setter
 	JsonNode uiSchema;

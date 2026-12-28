@@ -25,6 +25,9 @@ import org.apache.logging.log4j.Logger;
 import org.lareferencia.core.domain.Network;
 import org.lareferencia.core.repository.jpa.NetworkRepository;
 import org.lareferencia.core.worker.IWorker;
+import org.lareferencia.core.worker.indexing.SolrIndexProfiles;
+import org.lareferencia.core.worker.management.MetadataOrphanCleanupWorker;
+import org.lareferencia.core.worker.management.NetworkCleanWorker;
 import org.lareferencia.core.worker.NetworkRunningContext;
 import org.springframework.context.ApplicationContext;
 
@@ -109,7 +112,11 @@ public class LegacyNetworkActionExecutor implements INetworkActionExecutor {
                 .sorted(Map.Entry.comparingByKey())
                 .map(Map.Entry::getValue).toList();
         if (!discovered.isEmpty()) setActions(discovered);
-        return actionCatalog.order(getEngineType(), actions);
+        // Cache only XML beans. A rolled-back profile creation must never leak into the executor.
+        List<NetworkAction> combined = new ArrayList<>(actions);
+        applicationContext.getBeansOfType(SolrIndexProfiles.class).values()
+                .forEach(profiles -> combined.addAll(profiles.discover()));
+        return actionCatalog.order(getEngineType(), combined);
     }
 
     /**
@@ -135,6 +142,9 @@ public class LegacyNetworkActionExecutor implements INetworkActionExecutor {
     public TaskSubmission submitAction(String actionName, boolean isIncremental, Network network) {
         actionCatalog.requireEnabled(getEngineType(), actionName);
         NetworkAction action = actionsByName.get(actionName);
+        if (action == null) {
+            action = getAvailableActions().stream().filter(item -> actionName.equals(item.getName())).findFirst().orElse(null);
+        }
         if (action == null) throw new ApplicationActionPolicyException("ACTION_NOT_FOUND", "Action is not configured: " + actionName);
         return taskManager.submitWorkers(prepareAction(action, isIncremental, network)).requireAccepted();
     }
@@ -152,7 +162,22 @@ public class LegacyNetworkActionExecutor implements INetworkActionExecutor {
         for (NetworkAction action : getAvailableActions()) {
             if (actionCatalog.isEffectivelyEnabled(getEngineType(), action.getName())
                     && networkActionConfiguration.canSchedule(network, getEngineType(), action)) {
-                workers.addAll(prepareAction(action, action.isIncremental(), network));
+                var prepared = prepareAction(action, action.isIncremental(), network);
+                // Custom XML can rename both the action and the cleanup bean.
+                if (prepared.stream().anyMatch(MetadataOrphanCleanupWorker.class::isInstance)) {
+                    logger.warn("Skipping automatic action {} for source {}. Orphan metadata cleanup requires a manual request.",
+                            action.getName(), network.getAcronym());
+                    continue;
+                }
+                // Saved worker settings can turn routine cleanup into source deletion.
+                // Skip the entire action so a multi-step operation never runs partially.
+                if (prepared.stream().anyMatch(worker ->
+                        worker instanceof NetworkCleanWorker cleaner && cleaner.isDeleteEntireNetwork())) {
+                    logger.warn("Skipping automatic action {} for source {} because deleteEntireNetwork=true. "
+                            + "Source deletion requires a manual request.", action.getName(), network.getAcronym());
+                    continue;
+                }
+                workers.addAll(prepared);
             }
         }
         return workers;
@@ -161,9 +186,11 @@ public class LegacyNetworkActionExecutor implements INetworkActionExecutor {
     @SuppressWarnings("unchecked")
     private List<IWorker<?>> prepareAction(NetworkAction action, boolean incremental, Network network) {
         List<IWorker<?>> workers = new ArrayList<>();
-        for (String beanName : action.getWorkers()) {
-            IWorker<NetworkRunningContext> worker = (IWorker<NetworkRunningContext>) applicationContext.getBean(beanName);
-            workerConfigurationApplier.apply(worker, getEngineType(), action, beanName);
+        for (WorkerStep declared : action.getSteps()) {
+            WorkerStep step = declared.legacyBeanName() == null ? declared
+                    : workerConfigurationApplier.resolve(getEngineType(), declared);
+            IWorker<NetworkRunningContext> worker = (IWorker<NetworkRunningContext>) applicationContext.getBean(step.beanName());
+            workerConfigurationApplier.apply(worker, getEngineType(), step);
             worker.setIncremental(incremental);
             worker.setRunningContext(actionContext(network, action));
             workers.add(worker);

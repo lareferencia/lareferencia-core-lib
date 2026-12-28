@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import javax.annotation.PostConstruct;
@@ -52,6 +53,7 @@ import org.lareferencia.core.metadata.SnapshotMetadata;
 import org.lareferencia.core.repository.validation.ValidationDatabaseManager;
 import org.lareferencia.core.repository.validation.ValidationRecord;
 import org.lareferencia.core.repository.validation.ValidationRecordPaginator;
+import org.lareferencia.core.task.OperationAwareWorker;
 import org.lareferencia.core.util.date.DateHelper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -74,7 +76,7 @@ import lombok.Setter;
  */
 @Component("semanticIndexerWorkerFlowable")
 @Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
-public class SemanticIndexerWorker extends BaseIndexerWorker {
+public class SemanticIndexerWorker extends BaseIndexerWorker implements OperationAwareWorker {
 
 	public static final int EMBEDDING_SUPPPORTED_NUMBER_OF_ARRAYS = 1;
 	public static final int MAX_EMBEDDING_TEXT_LENGTH = 8000;
@@ -124,12 +126,6 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 	private String solrRecordIDValue;
 	@Setter
 	@Getter
-	private boolean executeDeletion = false;
-	@Setter
-	@Getter
-	private boolean executeIndexing = false;
-	@Setter
-	@Getter
 	private boolean indexNetworkAttributes = false;
 	@Setter
 	@Getter
@@ -167,8 +163,11 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 	@PostConstruct
 	public void init() {
 		setSolrUrl(solrUrl);
-		logger.info(MessageFormat.format("SemanticIndexerWorker initialized with expected dimension: {0}",
-				embeddingService.getEmbeddingDimension()));
+	}
+
+	@Override
+	public void selectOperation(String operation, Function<String, Map<String, String>> valuesByBean) {
+		configureOperation(operation, solrUrl, valuesByBean);
 	}
 
 	/**
@@ -195,6 +194,7 @@ public class SemanticIndexerWorker extends BaseIndexerWorker {
 			return;
 		}
 
+		logger.info("Expected embedding dimension: {}", embeddingService.getEmbeddingDimension());
 		if (!initializeSnapshot()) {
 			return;
 		}

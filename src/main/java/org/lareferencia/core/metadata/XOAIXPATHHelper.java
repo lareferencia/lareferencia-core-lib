@@ -72,15 +72,27 @@ public class XOAIXPATHHelper {
 		
 		List<OAIMetadataElement> elements = getXPATHList(fieldName, false, includeDocumentRoot );
 		
-		StringBuffer stringBuffer = new StringBuffer();
-		
-		for (OAIMetadataElement elem:elements) {
-			
-			if ( elem.type != Type.field || includeFieldNodes )
-				stringBuffer.append( elem.getXpath() );
+		// Only selections expand an implicit value. Writers use the exact steps in getXPATHList.
+		boolean recursive = selectsDescendantValues(fieldName);
+		StringBuilder xpath = new StringBuilder();
+		for (OAIMetadataElement elem : elements) {
+			if (elem.type == Type.field) {
+				if (!includeFieldNodes) break;
+				// Turn the final /field step into //field, preserving document order.
+				if (recursive) xpath.append('/');
+			}
+			xpath.append(elem.getXpath());
 		}
-		
-		return stringBuffer.toString();
+		return xpath.toString();
+	}
+
+	private static boolean selectsDescendantValues(String path) {
+		return !path.isEmpty() && !path.contains(FIELD_SEPARATOR) && !path.contains("*") && !path.contains("$");
+	}
+
+	/** Check the same field that a writer would fill, even if a nested field already exists. */
+	public static String destinationSelector(String path) {
+		return selectsDescendantValues(path) ? path + ":value" : path;
 	}
 	
 	/**

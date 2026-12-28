@@ -59,6 +59,21 @@ class ApplicationActionCatalogServiceTest {
     }
 
     @Test
+    void orphanCleanupStartsDisabledAndKeepsExplicitActivationOnRestart() {
+        var cleanup = action("METADATA_ORPHAN_CLEANUP_ACTION");
+        var actions = List.of(cleanup, action("NETWORK_CLEAN_ACTION"));
+        service.reconcile("legacy", actions, "startup");
+        var row = service.require("legacy", cleanup.getName());
+        assertFalse(row.isEnabled());
+        assertTrue(service.require("legacy", "NETWORK_CLEAN_ACTION").isEnabled());
+        service.replace("legacy", cleanup.getName(), true, row.getConfiguration(), "admin");
+        service.reconcile("legacy", actions, "restart");
+        assertTrue(service.isEffectivelyEnabled("legacy", cleanup.getName()));
+        assertTrue(row.getDefinition().path("manualOnly").asBoolean());
+        assertFalse(row.getDefinition().path("schedulable").asBoolean());
+    }
+
+    @Test
     void reconcile_RestartAndNewActions_PreservesCustomPolicyAndAppendsDisabled() {
         service.reconcile("legacy", List.of(action("HARVESTING_ACTION"), action("VALIDATION_ACTION")), "startup");
         service.move("legacy", "VALIDATION_ACTION", ApplicationActionCatalogService.MoveDirection.UP, "admin");
