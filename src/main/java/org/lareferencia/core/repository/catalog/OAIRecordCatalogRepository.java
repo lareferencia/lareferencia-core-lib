@@ -102,16 +102,13 @@ public class OAIRecordCatalogRepository {
                 END
             """;
 
+    // Full scans have no delta. Project a null change type even on pre-delta catalogs.
     private static final String SELECT_ALL_SQL = """
-            SELECT id, identifier, datestamp, original_metadata_hash, deleted
+            SELECT id, identifier, datestamp, original_metadata_hash, deleted, NULL AS change_type
             FROM oai_record
             """;
 
-    private static final String SELECT_NOT_DELETED_SQL = """
-            SELECT id, identifier, datestamp, original_metadata_hash, deleted
-            FROM oai_record
-            WHERE deleted = 0
-            """;
+    private static final String SELECT_NOT_DELETED_SQL = SELECT_ALL_SQL + " WHERE deleted = 0";
 
     private static final String SELECT_CHANGED_SQL = """
             SELECT id, identifier, datestamp, original_metadata_hash, deleted, change_type
@@ -307,7 +304,8 @@ public class OAIRecordCatalogRepository {
      * @return Stream de registros no eliminados
      */
     public Stream<OAIRecord> streamNotDeleted(SnapshotMetadata metadata) {
-        return streamRecords(metadata, SELECT_NOT_DELETED_SQL);
+        // Most rows are active. Avoid visiting the deleted index and then the table for each row.
+        return streamRecords(metadata, SELECT_ALL_SQL + " WHERE likely(deleted = 0)");
     }
 
     /**
@@ -316,6 +314,26 @@ public class OAIRecordCatalogRepository {
      */
     public Stream<OAIRecord> streamChanged(SnapshotMetadata metadata) {
         return streamRecords(metadata, SELECT_CHANGED_SQL);
+    }
+
+    /** Historical snapshots without a delta column require a full validation. */
+    public boolean supportsChanges(SnapshotMetadata metadata) throws SQLException {
+        try (var conn = dbManager.readOnlyDataSource(metadata).getConnection();
+             var stmt = conn.createStatement();
+             var columns = stmt.executeQuery("PRAGMA table_info(oai_record)")) {
+            while (columns.next()) {
+                if ("change_type".equalsIgnoreCase(columns.getString("name"))) return true;
+            }
+            return false;
+        }
+    }
+
+    public Stream<OAIRecord> streamChangedDeleted(SnapshotMetadata metadata) {
+        return streamRecords(metadata, SELECT_CHANGED_SQL + " AND deleted = 1", true);
+    }
+
+    public Stream<OAIRecord> streamChangedActive(SnapshotMetadata metadata) {
+        return streamRecords(metadata, SELECT_CHANGED_SQL + " AND likely(deleted = 0)", true);
     }
 
     /**
@@ -410,12 +428,7 @@ public class OAIRecordCatalogRepository {
 
         record.setOriginalMetadataHash(rs.getString("original_metadata_hash"));
         record.setDeleted(rs.getInt("deleted") == 1);
-        try {
-            record.setChangeType(rs.getString("change_type"));
-        } catch (SQLException ignored) {
-            // Los snapshots históricos pueden no tener todavía la columna.
-        }
-
+        record.setChangeType(rs.getString("change_type"));
         return record;
     }
 

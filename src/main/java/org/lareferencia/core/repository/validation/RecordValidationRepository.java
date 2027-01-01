@@ -125,6 +125,11 @@ public class RecordValidationRepository {
      * @throws IOException if insert fails
      */
     public void insertBatch(Long snapshotId, List<ValidationRecord> records) throws IOException {
+        insertBatch(snapshotId, records, true);
+    }
+
+    /** Only a fresh validation of unique catalog IDs can skip clearing prior occurrences. */
+    public void insertBatch(Long snapshotId, List<ValidationRecord> records, boolean replaceOccurrences) throws IOException {
         if (records == null || records.isEmpty()) {
             return;
         }
@@ -145,11 +150,14 @@ public class RecordValidationRepository {
             conn.setAutoCommit(false);
 
             try (PreparedStatement stmt = conn.prepareStatement(sql);
-                    PreparedStatement clearOccurrences = conn.prepareStatement("DELETE FROM rule_occurrences WHERE identifier_hash = ?")) {
+                    PreparedStatement clearOccurrences = replaceOccurrences
+                            ? conn.prepareStatement("DELETE FROM rule_occurrences WHERE identifier_hash = ?") : null) {
                 int count = 0;
                 for (ValidationRecord record : records) {
-                    clearOccurrences.setString(1, record.getIdentifierHash());
-                    clearOccurrences.executeUpdate();
+                    if (clearOccurrences != null) {
+                        clearOccurrences.setString(1, record.getIdentifierHash());
+                        clearOccurrences.executeUpdate();
+                    }
                     setRecordParameters(stmt, record, ruleIds);
                     stmt.addBatch();
                     count++;

@@ -75,6 +75,77 @@ class IncrementalValidationLifecycleTest {
         field(worker,"validationManager",mock(ValidationService.class)); field(worker,"metadataStoreService",mock(IMetadataStore.class));
         clearInvocations(statistics,snapshots);
     }
+    @Test void writesProgressPerThousandAndIncludesInheritedRowsOnlyInFinalCounts() throws Exception {
+        var changed = java.util.stream.IntStream.range(0, 1001)
+                .mapToObj(i -> OAIRecord.create("new-" + i, LocalDateTime.of(2026,1,2,0,0), "new", false))
+                .toList();
+        catalog.upsertBatch(2L, changed);
+        var store = mock(IMetadataStore.class);
+        when(store.getMetadata(child, "new")).thenReturn("<metadata/>");
+        field(worker, "metadataStoreService", store);
+        worker.run();
+        assertEquals(SnapshotStatus.VALID, states.get(2L));
+        verify(store, times(1001)).getMetadata(child, "new");
+        verify(store, never()).getMetadata(child, "original");
+        var order = inOrder(snapshots);
+        order.verify(snapshots).updateValidationCounts(2L, 1000, 0);
+        order.verify(snapshots).updateValidationCounts(2L, 1002, 1);
+        verify(snapshots, times(2)).updateValidationCounts(eq(2L), anyInt(), anyInt());
+        verify(snapshots, never()).incrementValidSize(anyLong());
+        verify(snapshots, never()).incrementTransformedSize(anyLong());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void interruptedPartialBatchPreservesProgressWithoutPublishing(boolean fail) throws Exception {
+        worker.setIncremental(false);
+        catalog.upsertRecord(2L, OAIRecord.create("another", LocalDateTime.of(2026,1,2,0,0), "new", false));
+        var store = mock(IMetadataStore.class);
+        when(store.getMetadata(eq(child), anyString())).thenReturn("<metadata/>")
+                .thenThrow(new IllegalStateException("input unavailable"));
+        if (!fail) doAnswer(call -> {
+            call.callRealMethod();
+            worker.stop();
+            return null;
+        }).when(statistics).addObservation(eq(child), any(), any());
+        field(worker, "metadataStoreService", store);
+        worker.run();
+        assertEquals(fail ? SnapshotStatus.VALIDATION_FINISHED_ERROR : SnapshotStatus.VALIDATION_STOPPED, states.get(2L));
+        verify(snapshots).updateValidationCounts(2L, 1, 0);
+        verify(snapshots, never()).finishValidation(2L);
+        assertTrue(manifests.read(child).isEmpty());
+        db.openSnapshotForRead(child);
+        assertEquals(1, records.countValid(2L));
+    }
+
+    @Test void secondaryLookupReceivesOnlyOnePageAndClearsAfterTheLastRecord() throws Exception {
+        worker.setIncremental(false);
+        worker.setPageSize(2);
+        catalog.upsertBatch(2L, List.of(
+                OAIRecord.create("two", LocalDateTime.now(), "next", false),
+                OAIRecord.create("three", LocalDateTime.now(), "next", false)));
+        var store = mock(IMetadataStore.class);
+        when(store.getMetadata(eq(child), anyString())).thenReturn("<metadata/>");
+        field(worker, "metadataStoreService", store);
+        var model = new org.lareferencia.core.domain.Transformer();
+        network.setSecondaryTransformer(model);
+        var rule = mock(ITransformerRule.class, withSettings().extraInterfaces(BatchLookupRule.class));
+        var lookup = (BatchLookupRule) rule;
+        var transformer = new TransformerImpl();
+        transformer.getRules().add(rule);
+        var service = mock(ValidationService.class);
+        when(service.createTransformerFromModel(model)).thenReturn(transformer);
+        field(worker, "validationManager", service);
+        worker.run();
+        assertEquals(SnapshotStatus.VALID, states.get(2L));
+        var order = inOrder(lookup);
+        order.verify(lookup).prepareBatch(eq(child), argThat(ids -> ids.size() == 2));
+        order.verify(rule, calls(2)).transform(eq(child), any(), any());
+        order.verify(lookup).prepareBatch(eq(child), argThat(ids -> ids.size() == 1));
+        order.verify(rule).transform(eq(child), any(), any());
+        order.verify(lookup).clearBatch();
+    }
+
     @Test void emptyDeltaPreservesResultsAndCompletesNewSnapshot() throws Exception {
         worker.run();
         assertEquals(SnapshotStatus.VALID,states.get(2L));
@@ -165,6 +236,12 @@ class IncrementalValidationLifecycleTest {
         assertTrue(manifests.read(child).isEmpty());
     }
     @Test void changedRecordReplacesResultAndPreservesUnchangedParent() throws Exception {
+        db.openSnapshotForRead(parent);
+        try (var conn = db.getDataSource(1L).getConnection(); var stmt = conn.createStatement()) {
+            assertEquals(1, stmt.executeUpdate("INSERT INTO rule_occurrences(identifier_hash,rule_id,is_valid,occurrence_value) "
+                    + "SELECT identifier_hash, 7, 1, 'old' FROM record_validation"));
+        }
+        db.closeDataSource(1L);
         catalog.upsertRecord(2L,OAIRecord.create("record",LocalDateTime.of(2026,1,2,0,0),"changed",false));
         IMetadataStore store = mock(IMetadataStore.class);
         when(store.getMetadata(child,"changed")).thenReturn("<metadata><title>Changed</title></metadata>");
@@ -173,6 +250,16 @@ class IncrementalValidationLifecycleTest {
         assertEquals(SnapshotStatus.VALID,states.get(2L)); verify(snapshots).updateValidationCounts(2L,1,0);
         db.openSnapshotForRead(child); assertEquals(1,records.countValid(2L)); assertEquals(0,records.countTransformed(2L));
         db.openSnapshotForRead(parent); assertEquals(1,records.countTransformed(1L));
+        assertEquals(0, occurrenceCount(2L));
+        assertEquals(1, occurrenceCount(1L));
+    }
+
+    private int occurrenceCount(long snapshotId) throws Exception {
+        try (var conn = db.getDataSource(snapshotId).getConnection(); var stmt = conn.createStatement();
+             var rows = stmt.executeQuery("SELECT COUNT(*) FROM rule_occurrences")) {
+            assertTrue(rows.next());
+            return rows.getInt(1);
+        }
     }
     @Test void successfulFullRunRevalidatesInheritedRecordAndPublishesFullScope() throws Exception {
         worker.setIncremental(false);

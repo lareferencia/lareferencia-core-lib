@@ -89,6 +89,12 @@ class OAIRecordCatalogRepositoryIncrementalTest {
         assertEquals("D", records.get("d").getChangeType());
         assertNull(records.get("a"));
         assertEquals(3, repository.countChanged(2L));
+        try (var active = repository.streamChangedActive(second);
+             var deleted = repository.streamChangedDeleted(second)) {
+            assertEquals(Map.of("b", "U", "c", "N"), active.collect(
+                    Collectors.toMap(OAIRecord::getIdentifier, OAIRecord::getChangeType)));
+            assertEquals(List.of("d"), deleted.map(OAIRecord::getIdentifier).toList());
+        }
         repository.closeSnapshot(2L);
     }
 
@@ -115,6 +121,15 @@ class OAIRecordCatalogRepositoryIncrementalTest {
                     """);
         }
 
+        org.junit.jupiter.api.Assertions.assertFalse(repository.supportsChanges(first));
+        repository.openSnapshotForRead(first);
+        try (var rows = repository.streamNotDeleted(first)) {
+            var legacy = rows.findFirst().orElseThrow();
+            assertEquals("legacy", legacy.getIdentifier());
+            assertNull(legacy.getChangeType());
+        }
+        repository.closeSnapshot(1L);
+        org.junit.jupiter.api.Assertions.assertFalse(repository.supportsChanges(first));
         snapshots.put(1L, first);
         SnapshotMetadata second = snapshot(2L);
         repository.initializeSnapshot(second, 1L);

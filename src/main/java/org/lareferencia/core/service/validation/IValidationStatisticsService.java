@@ -101,6 +101,9 @@ public interface IValidationStatisticsService {
 
     void addObservation(SnapshotMetadata snapshotMetadata, IOAIRecord record, ValidatorResult reusableValidationResult);
 
+    /** Persist partial progress on interruption without publishing completed statistics. */
+    default void flushPendingProgress(Long snapshotId) {}
+
     RecordValidation getRecordValidationListBySnapshotAndIdentifier(Long snapshotID, String identifier)
             throws ValidationStatisticsException;
 

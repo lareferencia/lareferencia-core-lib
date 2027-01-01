@@ -20,6 +20,7 @@
 
 package org.lareferencia.core.worker.validation;
 
+import com.google.common.collect.Iterators;
 import java.sql.SQLException;
 import java.util.TreeMap;
 import java.util.HexFormat;
@@ -37,7 +38,7 @@ import java.text.NumberFormat;
 import java.time.LocalDateTime;
 import java.util.Iterator;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.ArrayList;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -151,6 +152,7 @@ public class ValidationWorker extends BaseIteratorWorker<OAIRecord, NetworkRunni
     private int referenceYear;
 	private ValidatorFingerprint currentFingerprint;
 	private java.util.stream.Stream<OAIRecord> catalogStream;
+    private final List<BatchLookupRule> batchLookups = new ArrayList<>();
 
 	// reusable objects
 	private ValidatorResult reusableValidationResult;
@@ -197,8 +199,8 @@ public class ValidationWorker extends BaseIteratorWorker<OAIRecord, NetworkRunni
 							.createTransformerFromModel(runningContext.getNetwork().getSecondaryTransformer());
 				}
 
-                prepareEditions(transformer);
-                prepareEditions(secondaryTransformer);
+                prepareRules(transformer);
+                prepareRules(secondaryTransformer);
             } catch (Exception e) {
                 throw new IllegalStateException("Cannot initialize transformers for " + snapshotMetadata.getNetwork().getAcronym() + ": " + e.getMessage(), e);
             }
@@ -218,30 +220,29 @@ public class ValidationWorker extends BaseIteratorWorker<OAIRecord, NetworkRunni
 				// Abrir catálogo SQLite para lectura (fue creado durante harvesting)
 				catalogRepository.openSnapshotForRead(snapshotMetadata);
 
-				// Use stream instead of iterator for catalog
-				java.util.stream.Stream<OAIRecord> stream;
                 int recordsToValidate;
-				if (reusingValidationDatabase) {
-					List<OAIRecord> changed;
-                    try (java.util.stream.Stream<OAIRecord> changes = catalogRepository.streamChanged(snapshotMetadata)) {
-                        changed = changes.collect(Collectors.toList());
+                if (reusingValidationDatabase) {
+                    // Counting all changes can use the existing covering index.
+                    recordsToValidate = Math.toIntExact(catalogRepository.countChanged(snapshotId));
+                    // Apply tombstones before active records without materializing the delta.
+                    try (var deleted = catalogRepository.streamChangedDeleted(snapshotMetadata)) {
+                        var rows = deleted.iterator();
+                        while (rows.hasNext()) {
+                            if (isCancellationRequested()) return;
+                            var record = rows.next();
+                            validationRecordRepository.markDeletedRecord(snapshotId, record.getId(),
+                                    record.getIdentifier(), record.getDatestamp());
+                            recordsToValidate--;
+                        }
                     }
-					changed.stream().filter(OAIRecord::isDeleted).forEach(record -> {
-						try { validationRecordRepository.markDeletedRecord(snapshotId, record.getId(), record.getIdentifier(), record.getDatestamp()); }
-						catch (Exception e) { throw new RuntimeException(e); }
-					});
-					stream = changed.stream().filter(record -> !record.isDeleted());
-                    recordsToValidate = Math.toIntExact(changed.stream().filter(record -> !record.isDeleted()).count());
-					logInfo("Reusing parent validation: validating " + changed.stream().filter(record -> !record.isDeleted()).count()
-							+ " changed active records");
-				} else {
-					stream = catalogRepository.streamNotDeleted(snapshotMetadata);
+                    catalogStream = recordsToValidate == 0 ? java.util.stream.Stream.empty()
+                            : catalogRepository.streamChangedActive(snapshotMetadata);
+                    logInfo("Reusing parent validation: validating " + recordsToValidate + " changed active records");
+                } else {
                     recordsToValidate = Math.toIntExact(catalogRepository.countNotDeleted(snapshotId));
-				}
-				// Convert stream to iterator for BaseIteratorWorker compatibility
-				Iterator<OAIRecord> it = stream.iterator();
-				this.catalogStream = stream;
-                this.setIterator(it, recordsToValidate);
+                    catalogStream = catalogRepository.streamNotDeleted(snapshotMetadata);
+                }
+                setIterator(withBatchLookups(catalogStream.iterator()), recordsToValidate);
 			} catch (Exception e) {
 				recordExecutionFailure(e);
 				logError("Error initializing OAIRecord iterator for snapshot " + snapshotId + ": " + e.getMessage());
@@ -296,9 +297,10 @@ public class ValidationWorker extends BaseIteratorWorker<OAIRecord, NetworkRunni
     private String enrichmentBase;
     private final java.util.Map<String, SQLiteEnrichmentEdition> editions = new TreeMap<>();
 
-    private void prepareEditions(ITransformer chain) throws Exception {
+    private void prepareRules(ITransformer chain) throws Exception {
         if (chain == null) return;
         for (var rule : chain.getRules()) {
+            if (rule instanceof BatchLookupRule lookup) batchLookups.add(lookup);
             if (rule instanceof ImportEnrichments enrichment) {
                 enrichment.validateConfiguration();
                 String name = enrichment.getFilename();
@@ -372,6 +374,7 @@ public class ValidationWorker extends BaseIteratorWorker<OAIRecord, NetworkRunni
 			ValidatorFingerprint parentFingerprint = validationManifestStore.read(parent).orElse(null);
 			if (parentFingerprint == null || !("FULL".equals(parentFingerprint.getScope()) || "INCREMENTAL".equals(parentFingerprint.getScope()))
 					|| !currentFingerprint.getHash().equals(parentFingerprint.getHash())) return false;
+			if (!catalogRepository.supportsChanges(snapshotMetadata)) return false;
 			validationDatabaseManager.copySnapshotDatabase(parent, snapshotMetadata);
 			return true;
 		} catch (Exception e) {
@@ -380,17 +383,21 @@ public class ValidationWorker extends BaseIteratorWorker<OAIRecord, NetworkRunni
 		}
 	}
 
-	@Override
-	public void prePage() {
-		// No additional work needed here
-	}
+    private Iterator<OAIRecord> withBatchLookups(Iterator<OAIRecord> source) {
+        if (batchLookups.isEmpty()) return source;
+        var batches = Iterators.partition(source, getPageSize());
+        return Iterators.concat(Iterators.transform(batches, batch -> {
+            var ids = batch.stream().map(OAIRecord::getIdentifier).toList();
+            for (var lookup : batchLookups) lookup.prepareBatch(snapshotMetadata, ids);
+            return batch.iterator();
+        }));
+    }
 
-	@Override
-	public void postPage() {
-		// postPage is called after each page - counts are already updated in
-		// processItem()
-		// No additional work needed here
-	}
+    @Override
+    public void prePage() {}
+
+    @Override
+    public void postPage() {}
 
 	@Override
 	public void processItem(OAIRecord record) {
@@ -461,15 +468,6 @@ public class ValidationWorker extends BaseIteratorWorker<OAIRecord, NetworkRunni
 			// reusableValidationResult) );
 			validationStatisticsService.addObservation(snapshotMetadata, record, reusableValidationResult);
 
-			// Update snapshot counts immediately after validation
-			Long snapshotId = snapshotMetadata.getSnapshotId();
-			if (reusableValidationResult.isValid()) {
-				snapshotStore.incrementValidSize(snapshotId);
-			}
-			if (wasTransformed) {
-				snapshotStore.incrementTransformedSize(snapshotId);
-			}
-
 		} catch (OAIRecordMetadataParseException e) {
 
 			recordExecutionFailure(e);
@@ -506,6 +504,8 @@ public class ValidationWorker extends BaseIteratorWorker<OAIRecord, NetworkRunni
                 try { edition.close(); } catch (SQLException e) { logger.warn("Closing enrichment edition", e); }
             }
             editions.clear();
+            batchLookups.forEach(BatchLookupRule::clearBatch);
+            batchLookups.clear();
             if (catalogStream != null) catalogStream.close();
             if (snapshotMetadata != null) {
                 catalogRepository.closeSnapshot(snapshotMetadata.getSnapshotId());
@@ -518,6 +518,7 @@ public class ValidationWorker extends BaseIteratorWorker<OAIRecord, NetworkRunni
     protected void onCancelled() {
         if (snapshotMetadata == null) return;
         // Partial results are never published as a completed validation.
+        validationStatisticsService.flushPendingProgress(snapshotMetadata.getSnapshotId());
         if (getExecutionFailure() != null) snapshotStore.markValidationFailed(snapshotMetadata.getSnapshotId());
         else snapshotStore.markValidationStopped(snapshotMetadata.getSnapshotId());
         logInfo("Validation/Transformation interrupted before completion");

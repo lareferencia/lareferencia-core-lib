@@ -98,6 +98,7 @@ public class ValidationStatisticsSQLiteService implements IValidationStatisticsS
     private List<ValidationRecord> recordBuffer = new ArrayList<>();
     private List<RuleOccurrence> occurrenceBuffer = new ArrayList<>();
     private static final int BUFFER_SIZE = 1000;
+    private boolean reusingDatabase;
 
     // In-memory stats accumulator
     private SnapshotValidationStats currentStats;
@@ -135,6 +136,7 @@ public class ValidationStatisticsSQLiteService implements IValidationStatisticsS
         try {
             // Create database with dynamic schema
             dbManager.initializeSnapshot(snapshotMetadata, currentRuleIds);
+            reusingDatabase = false;
 
             // Register rule IDs in repository for dynamic column binding
             recordRepository.registerRuleIds(snapshotMetadata.getSnapshotId(), currentRuleIds);
@@ -170,6 +172,7 @@ public class ValidationStatisticsSQLiteService implements IValidationStatisticsS
                 .collect(Collectors.toList());
         try {
             dbManager.openSnapshotForRead(snapshotMetadata);
+            reusingDatabase = true;
             recordRepository.registerRuleIds(snapshotMetadata.getSnapshotId(), currentRuleIds);
             currentStats = new SnapshotValidationStats(snapshotMetadata);
             recordBuffer.clear();
@@ -229,8 +232,21 @@ public class ValidationStatisticsSQLiteService implements IValidationStatisticsS
 
         // Flush if buffer full
         if (recordBuffer.size() >= BUFFER_SIZE) {
-            flushBuffers(snapshotId);
+            flushProgress(snapshotId);
         }
+    }
+
+    @Override
+    public void flushPendingProgress(Long snapshotId) {
+        // A full buffer here means the write failed. Never replay a failed flush on cancellation.
+        if (!recordBuffer.isEmpty() && recordBuffer.size() < BUFFER_SIZE) flushProgress(snapshotId);
+    }
+
+    private void flushProgress(Long snapshotId) {
+        flushBuffers(snapshotId);
+        // During a delta this is progress for the changed records only. Finalization
+        // recomputes exact totals including inherited rows and excluding tombstones.
+        snapshotStore.updateValidationCounts(snapshotId, currentStats.getValidRecords(), currentStats.getTransformedRecords());
     }
 
     @Override
@@ -511,7 +527,7 @@ public class ValidationStatisticsSQLiteService implements IValidationStatisticsS
     private void flushBuffers(Long snapshotId) {
         if (!recordBuffer.isEmpty()) {
             try {
-                recordRepository.insertBatch(snapshotId, recordBuffer);
+                recordRepository.insertBatch(snapshotId, recordBuffer, reusingDatabase);
                 logger.debug("SQLITE: Flushed {} records", recordBuffer.size());
                 recordBuffer.clear();
             } catch (IOException e) {

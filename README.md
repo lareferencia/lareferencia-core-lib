@@ -27,10 +27,13 @@ Conventions: the current namespace is `org.lareferencia.core` (never the legacy
 
 Key behaviors:
 
-- **Incremental processing** (since 2026-09-04): catalog rows carry
-  `change_type` (`N`/`U`/`D`), `streamChanged()` iterates changed records, and
-  validation databases are reused across snapshots via validator fingerprint +
-  manifest. See [`docs/ISSUE_INCREMENTAL_RECORD_PROCESSING.md`](../docs/ISSUE_INCREMENTAL_RECORD_PROCESSING.md).
+- **Incremental validation** checks the parent manifest and validator fingerprint
+  before reusing validation results. It streams deletions first, then new and
+  updated records. Catalogs without `change_type` fall back to full validation.
+  See [`docs/ISSUE_INCREMENTAL_RECORD_PROCESSING.md`](../docs/ISSUE_INCREMENTAL_RECORD_PROCESSING.md).
+- **Validation progress** saves valid and transformed counts every 1,000 records
+  and recomputes totals from all active rows at completion. Transformer rules
+  can implement `BatchLookupRule` to prefetch data for one page at a time.
 - **Configuration directory** resolved through `ConfigPathResolver`
   (`app.config.dir`, default `config`; see [`docs/CONFIG_DIRECTORY.md`](../docs/CONFIG_DIRECTORY.md)).
 - **Workflow**: `workflow.engine=legacy` (TaskManager) or `flowable` (BPMN);
