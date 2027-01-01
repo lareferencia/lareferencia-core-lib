@@ -139,6 +139,7 @@ public abstract class BaseBatchWorker<I, C extends IRunningContext> extends Base
 						break;
 					}
 
+					preparePageItems(items);
 					for (I item : items) {
 
 						if (wasStopped || isCancellationRequested())
@@ -230,6 +231,10 @@ public abstract class BaseBatchWorker<I, C extends IRunningContext> extends Base
 		int completedPages = Math.max(0, Math.min(actualPage, totalPages));
 		int percentage = (int) Math.round((completedPages * 100.0d) / totalPages);
 		return "Processing page " + completedPages + "/" + totalPages + " (" + percentage + "%)";
+	}
+
+	/** Load shared data for a nonempty page inside its transaction, before processing items. */
+	protected void preparePageItems(List<I> items) {
 	}
 
 	protected boolean shouldSuppressPageExceptionStackTrace(Exception e) {
